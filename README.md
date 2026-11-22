@@ -5,8 +5,8 @@ AURA) to Cerro Tololo and Cerro Pachón.
 
 - "Your Speed" and "Speed Limit" side by side (stacked in portrait). Off the
   mountain roads the limit shows X, with the distance to the nearest road.
-- Background: solid green when fine; tiled yellow yield triangles plus a soft
-  beep when more than 10% over; tiled red stop octagons plus a loud long beep
+- Background: solid green when fine; solid yellow with yield-triangle outlines
+  plus a soft beep when more than 10% over; solid red with stop-octagon outlines plus a loud long beep
   when more than 20% over. About 5 s of silence between beeps.
 - Android: always running. A background service starts at boot, keeps going
   when the app is closed or swiped away, and sleeps (coarse location every

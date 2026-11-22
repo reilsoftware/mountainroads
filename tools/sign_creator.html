@@ -1,0 +1,118 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Sign Pattern Creator</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{--bg:#f4f4f2;--card:#fff;--ink:#1a1a1a;--mute:#666;--line:#ddd}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:14px system-ui}
+header{padding:14px 20px 4px}
+h1{font-size:18px;margin:0}
+header p{margin:4px 0 0;color:var(--mute)}
+main{display:flex;flex-wrap:wrap;gap:20px;padding:16px 20px;align-items:flex-start}
+.card{background:var(--card);border-radius:12px;box-shadow:0 1px 4px #0002;padding:12px;width:300px}
+.card h2{font-size:15px;margin:0 0 8px}
+canvas{display:block;width:276px;height:598px;border-radius:22px;border:3px solid #222}
+.ctl{margin-top:10px}
+.ctl label{display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}
+.ctl label b{color:var(--ink);font-weight:600}
+input[type=range]{width:100%}
+.row{display:flex;gap:10px;align-items:center;margin-top:10px;font-size:13px;color:var(--mute)}
+input[type=color]{width:36px;height:24px;border:0;padding:0;background:none}
+#out{width:100%;box-sizing:border-box;font:12px ui-monospace,monospace;height:120px;margin-top:6px}
+.opts{display:flex;flex-direction:column;gap:8px}
+button{font:13px system-ui;padding:6px 10px}
+</style></head><body>
+<header><h1>Sign pattern creator</h1>
+<p>Screens at phone size (390 × 844 dp, shown smaller). Sizes are in dp, the same units the app uses.</p></header>
+<main id="main"></main>
+<script>
+const W=390,H=844;
+const S={
+  ok:{name:'Normal (at or under the limit)',bg:'#0b3d1e'},
+  warn:{name:'Over 10% — yield signs',bg:'#f2c200',sign:'#000000',shape:'yield',size:50,spacing:130,opacity:0.55,round:0.18,line:5.5,stagger:true},
+  stop:{name:'Over 20% — stop signs',bg:'#c8102e',sign:'#000000',shape:'octagon',size:50,spacing:130,opacity:0.55,round:0,line:5.5,stagger:true},
+};
+try{const s=JSON.parse(localStorage.getItem('signpat3')||'null');if(s)for(const k in s)Object.assign(S[k],s[k])}catch(e){}
+let showSpeed=true;
+const save=()=>{try{localStorage.setItem('signpat3',JSON.stringify(S))}catch(e){}};
+
+// polygon with rounded corners (r = corner radius as a fraction of the size)
+function roundedPoly(ctx,pts,rad){
+  const n=pts.length;ctx.beginPath();
+  for(let i=0;i<n;i++){
+    const p0=pts[(i-1+n)%n],p1=pts[i],p2=pts[(i+1)%n];
+    const v1=[p0[0]-p1[0],p0[1]-p1[1]],v2=[p2[0]-p1[0],p2[1]-p1[1]];
+    const l1=Math.hypot(...v1),l2=Math.hypot(...v2);
+    const ang=Math.acos((v1[0]*v2[0]+v1[1]*v2[1])/(l1*l2));
+    const t=Math.min(rad/Math.tan(ang/2),l1/2,l2/2);
+    const a=[p1[0]+v1[0]/l1*t,p1[1]+v1[1]/l1*t],b=[p1[0]+v2[0]/l2*t,p1[1]+v2[1]/l2*t];
+    i==0?ctx.moveTo(...a):ctx.lineTo(...a);
+    ctx.quadraticCurveTo(p1[0],p1[1],b[0],b[1]);
+  }
+  ctx.closePath();
+}
+function shapePts(shape,cx,cy,size){
+  // size = sign width in dp
+  if(shape=='yield'){const r=size/Math.sqrt(3);return [0,1,2].map(i=>{const a=Math.PI/2+i*2*Math.PI/3+Math.PI;return [cx+r*Math.cos(a),cy-r*Math.sin(a)]}).map(([x,y])=>[x,2*cy-y]).reverse().map(([x,y],i,arr)=>[x,y]).map(p=>p)}
+  const r=size/2/Math.cos(Math.PI/8);
+  return [...Array(8)].map((_,i)=>{const a=Math.PI/8+i*Math.PI/4;return [cx+r*Math.cos(a),cy+r*Math.sin(a)]});
+}
+function yieldPts(cx,cy,size){ // point down, flat top
+  const h=size*Math.sqrt(3)/2;
+  return [[cx-size/2,cy-h/3],[cx+size/2,cy-h/3],[cx,cy+2*h/3]];
+}
+function draw(k){
+  const s=S[k],cv=document.getElementById('cv-'+k),dpr=window.devicePixelRatio||1;
+  cv.width=276*dpr;cv.height=598*dpr;const ctx=cv.getContext('2d');
+  ctx.setTransform(cv.width/W,0,0,cv.height/H,0,0);
+  ctx.fillStyle=s.bg;ctx.fillRect(0,0,W,H);
+  if(s.shape){
+    ctx.globalAlpha=s.opacity;ctx.strokeStyle=s.sign;ctx.lineWidth=s.line;ctx.lineJoin='round';
+    const dx=s.spacing,dy=s.stagger?s.spacing*0.866:s.spacing;
+    for(let row=-1,y=0;y<H+dy;row++,y=row*dy){
+      const shift=s.stagger&&row%2?dx/2:0;
+      for(let x=-dx+shift;x<W+dx;x+=dx){
+        const pts=s.shape=='yield'?yieldPts(x,y,s.size):shapePts('octagon',x,y,s.size);
+        roundedPoly(ctx,pts,s.size*s.round);ctx.stroke();
+      }
+    }
+    ctx.globalAlpha=1;
+  }
+  if(showSpeed){ // sample of what sits on top in the app
+    ctx.fillStyle=k=='warn'?'#000':'#fff';ctx.textAlign='center';
+    ctx.font='bold 150px system-ui';ctx.fillText(k=='ok'?'47':k=='warn'?'56':'63',W/2,H/2+20);
+    ctx.font='28px system-ui';ctx.fillText('limit 50 km/h',W/2,H/2+80);
+  }
+}
+function out(){
+  const o=['// paste back to Claude'];
+  for(const k of ['ok','warn','stop']){const s=S[k];
+    o.push(`${k}: bg ${s.bg}`+(s.shape?`, ${s.shape} ${s.sign}, size ${s.size} dp, spacing ${s.spacing} dp, opacity ${Math.round(s.opacity*100)}%, line ${s.line} dp, corners ${Math.round(s.round*100)}%, ${s.stagger?'staggered':'grid'}`:''));}
+  document.getElementById('out').value=o.join('\n');
+}
+function ctl(k,key,label,min,max,step,fmt){
+  return `<div class=ctl><label>${label}<b id="v-${k}-${key}">${fmt(S[k][key])}</b></label>
+  <input type=range min=${min} max=${max} step=${step} value=${S[k][key]} data-k=${k} data-key=${key} data-fmt="${fmt.name}"></div>`;
+}
+const dp=v=>v+' dp', pct=v=>Math.round(v*100)+'%';
+const main=document.getElementById('main');
+for(const k of ['ok','warn','stop']){const s=S[k];
+  main.insertAdjacentHTML('beforeend',`<div class=card><h2>${s.name}</h2><canvas id="cv-${k}"></canvas>
+   <div class=row>Background <input type=color data-k=${k} data-key=bg value="${s.bg}">${s.shape?` Sign <input type=color data-k=${k} data-key=sign value="${s.sign}">`:''}</div>
+   ${s.shape?ctl(k,'size','Size',8,120,1,dp)+ctl(k,'spacing','Spacing (centre to centre)',20,250,1,dp)+ctl(k,'line','Line width',0.5,20,0.5,dp)+ctl(k,'opacity','Opacity',0.05,1,0.01,pct)+ctl(k,'round','Corner rounding',0,0.35,0.01,pct)
+     +`<div class=row><label><input type=checkbox data-k=${k} data-key=stagger ${s.stagger?'checked':''}> Offset every other row</label></div>`:''}</div>`);
+}
+main.insertAdjacentHTML('beforeend',`<div class="card opts"><h2>Options</h2>
+ <label><input type=checkbox id=speed checked> Show sample speed text</label>
+ <button id=reset>Reset to defaults</button>
+ <div>Settings to send me:</div><textarea id=out readonly></textarea><button id=copy>Copy settings</button></div>`);
+const fmts={dp,pct};
+document.querySelectorAll('input[data-k]').forEach(i=>i.oninput=()=>{
+  const {k,key}=i.dataset;
+  S[k][key]=i.type=='checkbox'?i.checked:i.type=='color'?i.value:+i.value;
+  const v=document.getElementById(`v-${k}-${key}`);if(v)v.textContent=fmts[i.dataset.fmt](S[k][key]);
+  draw(k);out();save();
+});
+document.getElementById('speed').onchange=e=>{showSpeed=e.target.checked;['ok','warn','stop'].forEach(draw)};
+document.getElementById('reset').onclick=()=>{try{localStorage.removeItem('signpat3')}catch(e){}location.reload()};
+document.getElementById('copy').onclick=()=>{navigator.clipboard.writeText(document.getElementById('out').value)};
+['ok','warn','stop'].forEach(draw);out();
+</script></body></html>
