@@ -99,4 +99,55 @@ void main() {
     final out = Platform.environment['MAP_OUT'];
     if (out != null) File(out).writeAsBytesSync(png);
   });
+
+  List<MountainRow> track(List<(int, double)> runs) {
+    // (seconds, limit) runs, a row every 3 s.
+    final rows = <MountainRow>[];
+    var t = 0;
+    for (final (secs, limit) in runs) {
+      for (var i = 0; i < secs; i += 3) {
+        rows.add(MountainRow(t0.add(Duration(seconds: t)), -30, -70, 0, 0, limit, limit, null, 'track'));
+        t += 3;
+      }
+    }
+    return rows;
+  }
+
+  List<double?> limits(List<MountainRow> rows) => [for (final r in rows) r.limit];
+
+  test('smoothing drops a 10 s blip in a long run', () {
+    final s = smoothLimits(track([(600, 40), (9, 50), (600, 40)]));
+    expect(limits(s).toSet(), {40});
+  });
+
+  test('smoothing keeps real changes, short run joins the longer side', () {
+    final s = smoothLimits(track([(300, 40), (120, 60), (30, 50), (300, 30)]));
+    final l = limits(s);
+    expect(l.first, 40);
+    expect(l.last, 30);
+    expect(l.contains(60), isTrue);
+    expect(l.contains(50), isFalse);
+    expect(l.where((x) => x == 30).length, 100 + 10);
+  });
+
+  test('signs are left alone', () {
+    final rows = track([(300, 40), (6, 50), (300, 40)]);
+    rows.insert(101, MountainRow(rows[101].time, -30, -70, 0, 0, 50, 50, null, 'sign_up'));
+    final s = smoothLimits(rows);
+    expect(s[101].limit, 50);
+    expect(s.where((r) => r.event == 'track').every((r) => r.limit == 40), isTrue);
+  });
+
+  test('taps only writes just the signs', () {
+    final lines = <String>[];
+    final r = Recorder(write: lines.add, onStopped: () {})
+      ..easy = true
+      ..tapsOnly = true;
+    r.onFix(fix(0, -30, 50));
+    r.sign(fix(1, -30, 50), 40, down: false);
+    r.onFix(fix(5, -30.001, 50));
+    r.start(fix(6, -30.001, 50));
+    expect(parseRecording(lines.join('\n')).map((e) => e.event), ['sign_up']);
+    expect(r.recording, isFalse);
+  });
 }

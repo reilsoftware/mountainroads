@@ -144,7 +144,7 @@ class Tracker {
   TrackerState state = const TrackerState();
   late final Recorder _recorder = Recorder(write: _writeRow, onStopped: () => makeMap());
   String? _recMountain;
-  bool? _recEasy;
+  bool? _recEasy, _recTapsOnly;
 
   Tracker(this.onState);
 
@@ -214,7 +214,8 @@ class Tracker {
   Future<void> reload() async {
     config = await AppConfig.load();
     // Another mountain or mode: close the run and start fresh.
-    if (_recMountain != null && (_recMountain != config.mountain || _recEasy != config.easyMode)) {
+    if (_recMountain != null &&
+        (_recMountain != config.mountain || _recEasy != config.easyMode || _recTapsOnly != config.tapsOnly)) {
       _recorder.stop(_lastFix, appLimit: _lastAppLimit);
       _recorder.reset();
     }
@@ -222,6 +223,8 @@ class Tracker {
     _recMountain = config.mountain;
     _recEasy = config.easyMode;
     _recorder.easy = config.easyMode;
+    _recTapsOnly = config.tapsOnly;
+    _recorder.tapsOnly = config.tapsOnly;
     _road = Road.fromJson(await rootBundle.loadString('assets/road.json'), optional: {if (config.ruta41) 'ruta41'})
       ..applySigns(config.signs);
     await _beeper.init(lowPath: config.lowSoundPath, loudPath: config.loudSoundPath, randomAlarm: config.randomAlarm);

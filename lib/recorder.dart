@@ -106,6 +106,7 @@ class Recorder {
   final void Function() onStopped;
 
   bool easy = false;
+  bool tapsOnly = false; // only sign rows, no track
   bool recording = false;
   bool _userStopped = false; // Stop pressed: no automatic restart
   double? _signLimit; // normal mode: last tapped limit
@@ -132,6 +133,7 @@ class Recorder {
 
   /// A GPS fix while debug mode is on.
   void onFix(Fix f, {double? appLimit}) {
+    if (tapsOnly) return;
     if (!recording) {
       if (easy && !_userStopped && f.speedKmh >= easyStartKmh) _start(f, appLimit);
       return;
@@ -154,13 +156,17 @@ class Recorder {
   /// A tapped speed sign (both modes). In normal mode this starts recording.
   void sign(Fix f, double limit, {required bool down, double? appLimit}) {
     _signLimit = limit;
+    if (tapsOnly) {
+      _row(f, limit, appLimit, down ? 'sign_down' : 'sign_up');
+      return;
+    }
     if (!recording) _start(f, appLimit);
     _row(f, limit, appLimit, down ? 'sign_down' : 'sign_up');
   }
 
   /// The Start button: record now (normal mode: limit blank until a tap).
   void start(Fix? f, {double? appLimit}) {
-    if (recording) return;
+    if (recording || tapsOnly) return;
     _userStopped = false;
     if (f != null) _start(f, appLimit);
     // Without a fix yet: easy mode starts on the first moving fix.
@@ -195,4 +201,116 @@ void appendRecording(String mountain, String line) {
   final f = File(mountainPath(mountain));
   if (!f.existsSync()) f.writeAsStringSync('$recordingHeader\n');
   f.writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
+}
+
+/// Post-processing: a run of the same limit shorter than this is a blip
+/// (40 for ten minutes, 50 for ten seconds: the 50 goes).
+const smoothMinRun = Duration(seconds: 60);
+
+/// Gaps between rows count at most this much (idle stops and separate
+/// drives don't make a run look long).
+const _maxRowGap = Duration(seconds: 10);
+
+/// Limits with blips removed. Tapped signs are kept as they are and don't
+/// count; a short run takes the limit of its neighbours when they agree,
+/// else of the longer neighbour. Shortest runs go first.
+List<MountainRow> smoothLimits(List<MountainRow> rows, {Duration minRun = smoothMinRun}) {
+  final idx = [
+    for (var i = 0; i < rows.length; i++)
+      if (!rows[i].isSign && rows[i].limit != null) i,
+  ];
+  if (idx.isEmpty) return rows;
+  final limits = [for (final i in idx) rows[i].limit!];
+  final weight = <Duration>[
+    for (var k = 0; k < idx.length; k++)
+      if (k + 1 < idx.length)
+        () {
+          final d = rows[idx[k + 1]].time.difference(rows[idx[k]].time);
+          return d.isNegative ? Duration.zero : (d > _maxRowGap ? _maxRowGap : d);
+        }()
+      else
+        Duration.zero,
+  ];
+  while (true) {
+    // Runs as (start, end exclusive, length).
+    final runs = <(int, int, Duration)>[];
+    for (var k = 0; k < limits.length;) {
+      var e = k;
+      var len = Duration.zero;
+      while (e < limits.length && limits[e] == limits[k]) {
+        len += weight[e];
+        e++;
+      }
+      runs.add((k, e, len));
+      k = e;
+    }
+    if (runs.length < 2) break;
+    var s = -1;
+    for (var r = 0; r < runs.length; r++) {
+      if (runs[r].$3 < minRun && (s < 0 || runs[r].$3 < runs[s].$3)) s = r;
+    }
+    if (s < 0) break;
+    final prev = s > 0 ? runs[s - 1] : null, next = s + 1 < runs.length ? runs[s + 1] : null;
+    final double to;
+    if (prev == null) {
+      to = limits[next!.$1];
+    } else if (next == null) {
+      to = limits[prev.$1];
+    } else if (limits[prev.$1] == limits[next.$1] || prev.$3 >= next.$3) {
+      to = limits[prev.$1];
+    } else {
+      to = limits[next.$1];
+    }
+    for (var k = runs[s].$1; k < runs[s].$2; k++) {
+      limits[k] = to;
+    }
+  }
+  final out = List.of(rows);
+  for (var k = 0; k < idx.length; k++) {
+    final r = rows[idx[k]];
+    if (r.limit != limits[k]) {
+      out[idx[k]] = MountainRow(
+        r.time,
+        r.lat,
+        r.lon,
+        r.elevation,
+        r.heading,
+        r.speedKmh,
+        limits[k],
+        r.appLimit,
+        r.event,
+      );
+    }
+  }
+  return out;
+}
+
+String backupPath(String name) => '$configDir/${mountainFileName(name)}.backup.txt';
+
+/// Smooths NAME.txt in place after copying it to NAME.backup.txt. Returns
+/// the number of rows changed, or null when there is no file.
+int? postProcessMountain(String mountain) {
+  final f = File(mountainPath(mountain));
+  if (!f.existsSync()) return null;
+  final text = f.readAsStringSync();
+  final rows = parseRecording(text);
+  final smooth = smoothLimits(rows);
+  var changed = 0;
+  for (var i = 0; i < rows.length; i++) {
+    if (!identical(rows[i], smooth[i])) changed++;
+  }
+  File(backupPath(mountain)).writeAsStringSync(text, flush: true);
+  f.writeAsStringSync('$recordingHeader\n${[for (final r in smooth) '${r.toCsv()}\n'].join()}', flush: true);
+  return changed;
+}
+
+bool hasBackup(String mountain) => File(backupPath(mountain)).existsSync();
+
+/// Puts NAME.backup.txt back as NAME.txt (undoes the last post-process).
+bool undoPostProcess(String mountain) {
+  final b = File(backupPath(mountain));
+  if (!b.existsSync()) return false;
+  File(mountainPath(mountain)).writeAsStringSync(b.readAsStringSync(), flush: true);
+  b.deleteSync();
+  return true;
 }

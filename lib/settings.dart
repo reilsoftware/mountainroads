@@ -612,6 +612,33 @@ class _DebugPage extends StatefulWidget {
 }
 
 class _DebugPageState extends State<_DebugPage> with WidgetsBindingObserver, _Live {
+  Future<void> _postProcess(String mountain, {required bool undo}) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final file = mountainFileName(mountain);
+    String msg;
+    try {
+      if (undo) {
+        msg = undoPostProcess(mountain)
+            ? tr('$file.txt restored from the backup.', '$file.txt restaurado desde el respaldo.')
+            : tr('No backup to restore.', 'No hay respaldo que restaurar.');
+      } else {
+        final n = postProcessMountain(mountain);
+        msg = n == null
+            ? tr('No $file.txt yet.', 'Aún no existe $file.txt.')
+            : tr('$n rows smoothed; backup in $file.backup.txt.', '$n filas suavizadas; respaldo en $file.backup.txt.');
+      }
+      await buildMountainMap(mountain);
+    } catch (_) {
+      msg = tr(
+        'Could not change the file (SD card access?).',
+        'No se pudo cambiar el archivo (¿acceso a la tarjeta SD?).',
+      );
+    }
+    if (!mounted) return;
+    setState(() {});
+    messenger.showSnackBar(SnackBar(content: Text(msg)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = _config;
@@ -692,6 +719,40 @@ class _DebugPageState extends State<_DebugPage> with WidgetsBindingObserver, _Li
               ),
             ),
           ),
+          _Header(tr('Write', 'Escribir')),
+          RadioGroup<bool>(
+            groupValue: c.tapsOnly,
+            onChanged: (on) async {
+              await saveTapsOnly(on!);
+              _reloadService();
+              await _refresh();
+            },
+            child: Column(
+              children: [
+                RadioListTile(
+                  value: false,
+                  title: Text(tr('Continuous (default)', 'Continuo (por defecto)')),
+                  subtitle: Text(
+                    tr(
+                      'The whole track, a row every 50 m, so the maps can be rebuilt from the file.',
+                      'Todo el recorrido, una fila cada 50 m, para poder rehacer los mapas desde el archivo.',
+                    ),
+                  ),
+                ),
+                RadioListTile(
+                  value: true,
+                  title: Text(tr('Only on sign taps', 'Solo al tocar una señal')),
+                  subtitle: Text(
+                    tr(
+                      'One row per tapped sign, nothing in between (no Start / Stop; Easy mode needs Continuous).',
+                      'Una fila por señal tocada, nada entremedio (sin Iniciar / Detener; el modo Fácil necesita '
+                          'Continuo).',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           _Header(tr('Mode', 'Modo')),
           RadioGroup<bool>(
             groupValue: c.easyMode,
@@ -764,6 +825,39 @@ class _DebugPageState extends State<_DebugPage> with WidgetsBindingObserver, _Li
                   );
                 },
               ),
+            ),
+          ),
+          _Header(tr('Post-process', 'Post-proceso')),
+          _Text(
+            tr(
+              'After a drive: removes blips from the recorded limits. A limit that lasts less than 60 s '
+                  '(40 for ten minutes, 50 for ten seconds) takes the limit around it. Tapped signs are kept. '
+                  '${mountainFileName(c.mountain)}.txt is first copied to ${mountainFileName(c.mountain)}.backup.txt, '
+                  'and Undo puts that back. The map is rebuilt.',
+              'Después de manejar: quita saltos en los límites grabados. Un límite que dura menos de 60 s '
+                  '(40 por diez minutos, 50 por diez segundos) toma el límite de alrededor. Las señales tocadas se '
+                  'mantienen. Primero se copia ${mountainFileName(c.mountain)}.txt a '
+                  '${mountainFileName(c.mountain)}.backup.txt, y Deshacer lo restaura. El mapa se vuelve a armar.',
+            ),
+            small: true,
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonalIcon(
+                  icon: const Icon(Icons.auto_fix_high),
+                  label: Text(tr('Post-process', 'Post-procesar')),
+                  onPressed: () => _postProcess(c.mountain, undo: false),
+                ),
+                OutlinedButton.icon(
+                  icon: const Icon(Icons.undo),
+                  label: Text(tr('Undo', 'Deshacer')),
+                  onPressed: hasBackup(c.mountain) ? () => _postProcess(c.mountain, undo: true) : null,
+                ),
+              ],
             ),
           ),
           _Header(tr('How it works', 'Cómo funciona')),

@@ -38,7 +38,11 @@ class _PatternPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final i = switch (status) { SpeedStatus.ok => 0, SpeedStatus.warn => 1, _ => 2 };
+    final i = switch (status) {
+      SpeedStatus.ok => 0,
+      SpeedStatus.warn => 1,
+      _ => 2,
+    };
     canvas.drawRect(Offset.zero & size, Paint()..color = colors[i]);
     if (status == SpeedStatus.ok) return;
     canvas.clipRect(Offset.zero & size);
@@ -56,8 +60,7 @@ class _PatternPainter extends CustomPainter {
       final shift = row.isOdd ? _spacing / 2 : 0.0;
       for (var x = -_spacing + shift; x < size.width + _spacing; x += _spacing) {
         final c = Offset(x, y);
-        canvas.drawPath(
-            _rounded(warn ? _yield(c) : _octagon(c), _size * (warn ? _yieldCorner : _octagonCorner)), rim);
+        canvas.drawPath(_rounded(warn ? _yield(c) : _octagon(c), _size * (warn ? _yieldCorner : _octagonCorner)), rim);
       }
     }
   }

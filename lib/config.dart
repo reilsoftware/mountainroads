@@ -54,13 +54,19 @@ Future<void> saveDebugMode(bool on) async => (await SharedPreferences.getInstanc
 /// Debug mode: the mountain being recorded (NAME.txt), the known mountains,
 /// and easy mode (speed rounded to 10 km/h taken as the limit).
 const _mountainKey = 'debugMountain', _mountainsKey = 'debugMountains', _easyKey = 'debugEasy';
+const _tapsOnlyKey = 'debugTapsOnly';
 
-Future<(String, List<String>, bool)> loadDebugRecording() async {
+Future<(String, List<String>, bool, bool)> loadDebugRecording() async {
   final prefs = await SharedPreferences.getInstance();
   await prefs.reload();
   final list = prefs.getStringList(_mountainsKey) ?? const [defaultMountain];
   final current = prefs.getString(_mountainKey) ?? defaultMountain;
-  return (current, list.contains(current) ? list : [...list, current], prefs.getBool(_easyKey) ?? false);
+  return (
+    current,
+    list.contains(current) ? list : [...list, current],
+    prefs.getBool(_easyKey) ?? false,
+    prefs.getBool(_tapsOnlyKey) ?? false,
+  );
 }
 
 Future<void> saveMountain(String name) async {
@@ -71,6 +77,9 @@ Future<void> saveMountain(String name) async {
 }
 
 Future<void> saveEasyMode(bool on) async => (await SharedPreferences.getInstance()).setBool(_easyKey, on);
+
+/// Debug mode: write only the tapped signs (no continuous track).
+Future<void> saveTapsOnly(bool on) async => (await SharedPreferences.getInstance()).setBool(_tapsOnlyKey, on);
 
 final _signFile = RegExp(r'^(\d{2,3})_(up|down)\.txt$', caseSensitive: false);
 
@@ -174,6 +183,8 @@ NOIRLab.txt, Paranal.txt, ...   Debug mode recordings (Settings -> Debug
         start, stop). Signs tapped in NOIRLab.txt replace the built-in
         limit on the AURA roads from that sign on, the same both ways.
         NAME.png is the map built from NAME.txt when recording stops.
+        Post-process smooths the limits and keeps the old file as
+        NAME.backup.txt (Undo restores it).
         Older 60_up.txt / 40_down.txt sign files are still read.
 
 Settings -> Alarms (kept in the app, not in this folder):
@@ -241,7 +252,9 @@ NOIRLab.txt, Paranal.txt, ...   Grabaciones del modo depuración (Ajustes ->
         tocada, start, stop). Las señales tocadas en NOIRLab.txt reemplazan
         el límite de la app en los caminos AURA desde esa señal, igual en
         ambos sentidos. NAME.png es el mapa armado desde NAME.txt al
-        detener la grabación. Se siguen leyendo los archivos antiguos
+        detener la grabación. Post-procesar suaviza los límites y guarda
+        el archivo anterior como NAME.backup.txt (Deshacer lo restaura).
+        Se siguen leyendo los archivos antiguos
         60_up.txt / 40_down.txt.
 
 Ajustes -> Alarmas (guardado en la app, no en esta carpeta):
@@ -287,6 +300,7 @@ class AppConfig {
   final String mountain; // debug mode: recording to NAME.txt
   final List<String> mountains;
   final bool easyMode;
+  final bool tapsOnly; // debug mode: write only tapped signs
   final List<Sign> signs;
 
   /// Normal, warn and danger colours from ColorBlind.txt, if present.
@@ -306,6 +320,7 @@ class AppConfig {
     this.mountain = defaultMountain,
     this.mountains = const [defaultMountain],
     this.easyMode = false,
+    this.tapsOnly = false,
     this.signs = const [],
     this.colors,
     this.folderAvailable = false,
@@ -321,13 +336,14 @@ class AppConfig {
     language.value = await loadLanguage().catchError((_) => Lang.en);
     final escalating = await loadEscalating().catchError((_) => true);
     var thresholds = await loadThresholds().catchError((_) => Thresholds.standard);
-    final (mountain, mountains, easy) = await loadDebugRecording().catchError(
-      (_) => (defaultMountain, const [defaultMountain], false),
+    final (mountain, mountains, easy, tapsOnly) = await loadDebugRecording().catchError(
+      (_) => (defaultMountain, const [defaultMountain], false, false),
     );
     final fallback = AppConfig(
       mountain: mountain,
       mountains: mountains,
       easyMode: easy,
+      tapsOnly: tapsOnly,
       randomAlarm: random,
       debugMode: debug,
       ruta41: ruta41,
@@ -393,6 +409,7 @@ class AppConfig {
         mountain: mountain,
         mountains: mountains,
         easyMode: easy,
+        tapsOnly: tapsOnly,
         signs: _readSigns(),
         colors: _readColors(),
         folderAvailable: true,

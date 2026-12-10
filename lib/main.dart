@@ -202,7 +202,7 @@ class _SpeedScreenState extends State<SpeedScreen> with WidgetsBindingObserver {
             onSign: _recordSign,
             status: _recordingStatus(s),
             recording: s.recording,
-            onRecording: _setRecording,
+            onRecording: _config.tapsOnly ? null : _setRecording,
           )
         : _Panel(
             title: tr('Speed Limit', 'Límite de velocidad'),
@@ -301,6 +301,7 @@ class _SpeedScreenState extends State<SpeedScreen> with WidgetsBindingObserver {
   /// "● REC noirlab2 · Easy · 123 rows" for the debug pad.
   String _recordingStatus(TrackerState s) {
     final name = mountainFileName(_config.mountain);
+    if (_config.tapsOnly) return '$name · ${tr('signs only', 'solo señales')} · ${s.recRows}';
     final mode = _config.easyMode ? tr('Easy', 'Fácil') : tr('Normal', 'Normal');
     if (s.recording) return '● REC $name · $mode · ${s.recRows}';
     if (_config.easyMode) return '$name · $mode · ${tr('starts when moving', 'parte al moverte')}';
@@ -333,7 +334,7 @@ class _SignPad extends StatelessWidget {
 
   final String status;
   final bool recording;
-  final ValueChanged<bool> onRecording;
+  final ValueChanged<bool>? onRecording;
 
   const _SignPad({
     required this.limit,
@@ -395,11 +396,12 @@ class _SignPad extends StatelessWidget {
                 style: TextStyle(fontSize: 16, color: recording ? Colors.redAccent : Colors.white70),
               ),
             ),
-            FilledButton.tonalIcon(
-              onPressed: () => onRecording(!recording),
-              icon: Icon(recording ? Icons.stop : Icons.fiber_manual_record),
-              label: Text(recording ? tr('Stop', 'Detener') : tr('Start', 'Iniciar')),
-            ),
+            if (onRecording != null)
+              FilledButton.tonalIcon(
+                onPressed: () => onRecording!(!recording),
+                icon: Icon(recording ? Icons.stop : Icons.fiber_manual_record),
+                label: Text(recording ? tr('Stop', 'Detener') : tr('Start', 'Iniciar')),
+              ),
           ],
         ),
       ),
