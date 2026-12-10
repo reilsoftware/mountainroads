@@ -271,7 +271,7 @@ class _PermissionsPageState extends State<_PermissionsPage> with WidgetsBindingO
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Permissions')),
     body: ListView(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: _listPadding(context),
       children: [
         const _Text(
           'The required permissions let your phone stay in your pocket and still alarm you if you '
@@ -319,7 +319,7 @@ class _AlarmsPageState extends State<_AlarmsPage> with WidgetsBindingObserver, _
     return Scaffold(
       appBar: AppBar(title: const Text('Alarms')),
       body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: _listPadding(context),
         children: [
           const _Header('Alarm'),
           RadioGroup<bool>(
@@ -359,11 +359,12 @@ class _AlarmsPageState extends State<_AlarmsPage> with WidgetsBindingObserver, _
             ),
           ),
           const _Header('Voice alarm'),
-          const SwitchListTile(
-            title: Text('50% over the limit'),
-            subtitle: Text('Always on. Plays one of the voice recordings at random.'),
+          // Always on: shown switched on, and tapping it changes nothing.
+          SwitchListTile(
+            title: const Text('50% over the limit'),
+            subtitle: const Text('Always on (cannot be turned off). Plays one of the voice recordings at random.'),
             value: true,
-            onChanged: null,
+            onChanged: (_) {},
           ),
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -405,7 +406,7 @@ class _SecretPageState extends State<_SecretPage> with WidgetsBindingObserver, _
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Secret')),
     body: ListView(
-      padding: const EdgeInsets.symmetric(vertical: 8),
+      padding: _listPadding(context),
       children: [
         const _Header('When the alarms start (yellow / red, over the limit)'),
         RadioGroup<Thresholds>(
@@ -452,7 +453,7 @@ class _TogglesPageState extends State<_TogglesPage> with WidgetsBindingObserver,
     return Scaffold(
       appBar: AppBar(title: const Text('Toggles')),
       body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: _listPadding(context),
         children: [
           SwitchListTile(
             title: const Text('Random sounds'),
@@ -500,7 +501,7 @@ class _DebugPageState extends State<_DebugPage> with WidgetsBindingObserver, _Li
     return Scaffold(
       appBar: AppBar(title: const Text('Debug mode')),
       body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: _listPadding(context),
         children: [
           Card(
             margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -565,7 +566,7 @@ class _FolderPageState extends State<_FolderPage> with WidgetsBindingObserver, _
     return Scaffold(
       appBar: AppBar(title: const Text('SD Card / Settings Folder')),
       body: ListView(
-        padding: const EdgeInsets.symmetric(vertical: 8),
+        padding: _listPadding(context),
         children: [
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -616,6 +617,11 @@ class _FolderPageState extends State<_FolderPage> with WidgetsBindingObserver, _
     );
   }
 }
+
+/// List padding that keeps the last row clear of Android's navigation bar
+/// (the app draws edge to edge).
+EdgeInsets _listPadding(BuildContext context) =>
+    EdgeInsets.only(top: 8, bottom: 8 + MediaQuery.paddingOf(context).bottom);
 
 class _Text extends StatelessWidget {
   final String text;
