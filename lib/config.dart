@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'lang.dart';
 import 'road.dart';
 
 /// User-editable settings folder on Android (needs "All files access").
@@ -117,7 +118,10 @@ Future<void> saveThresholds(Thresholds t) async => (await SharedPreferences.getI
 
 /// The ReadMe shown in Settings and written to the folder. Settings always
 /// shows this built-in copy, never the file on the SD card.
-const readMeText =
+/// The ReadMe in the current language (the file on the SD card too).
+String get readMeText => tr(_readMeEn, _readMeEs);
+
+const _readMeEn =
     '''Mountain Roads settings folder
 ===============================
 
@@ -164,7 +168,7 @@ Settings -> Alarms (kept in the app, not in this folder):
         (built into the app).
 
 Switches in Settings -> Toggles (kept in the app, not in this folder):
-        Random sounds, Ruta 41 alarms (from La Serena airport) and
+        Language (English / Spanish, Chile), Random sounds, Ruta 41 alarms (from La Serena airport) and
         Recinto alarms (the AURA recinto in La Serena, Av. Juan Cisternas
         1500: 20 km/h, 30 on the main roads; on by default).
 
@@ -180,6 +184,73 @@ The required permissions are used so your phone can stay in your pocket
 and still alarm you if you are going too fast. When you are not on the
 Mountain Roads the app is in a sleep-like mode (GPS off, rough position
 checked every 20 seconds).
+''';
+
+const _readMeEs =
+    '''Carpeta de ajustes de Mountain Roads
+=====================================
+
+La app lee estos archivos al partir (y cuando tocas "Recargar" en
+Ajustes). Borra un archivo para volver al valor por defecto.
+
+1.mp3   Sonido de la alarma amarilla (más de 10% sobre el límite por
+        defecto). Cámbialo por tu propio sonido. También sirven 1.wav,
+        1.m4a o 1.ogg.
+2.mp3   Sonido de la alarma roja (más de 30% sobre el límite por
+        defecto). Mismas reglas que 1.mp3.
+
+0SecondsWarning.txt   Suena apenas pasas el límite.
+        Renómbralo a 10SecondsWarning.txt o 20SecondsWarning.txt para
+        que suene solo después de 10 o 20 segundos sobre el límite.
+        Cuando el límite baja, siempre tienes 5 segundos para frenar
+        primero, y luego este retraso encima (0 s: 5 s, 10 s: 15 s,
+        20 s: 25 s). La pantalla igual cambia altiro.
+
+SpeedZones.png         Mapa de los límites desde Control Puerta.
+SpeedZones_Ruta41.png  Mapa con la Ruta 41 desde el aeropuerto de La Serena.
+SpeedZones_Recinto.png Mapa del recinto AURA en La Serena (20 / 30 km/h).
+        (La app reescribe los tres; los cambios que les hagas no se guardan.)
+
+ColorBlind.txt   Si existe, su primera línea fija los tres colores de la
+        pantalla en hexadecimal: normal,amarillo,rojo
+        Por ejemplo: $colorBlindDefaults
+        Un archivo vacío se llena con colores aptos para daltónicos.
+
+60_up.txt, 40_down.txt, ...   Señales de velocidad, una línea "lat,lon"
+        cada una, grabadas en modo depuración (Ajustes). Desde una señal,
+        subiendo (o bajando) el cerro, su límite reemplaza al de la app
+        hasta el siguiente cambio de zona o señal. Los límites son iguales
+        subiendo y bajando: ese tramo tiene el límite de la señal en ambos
+        sentidos. Edítalos o bórralos para corregir errores.
+
+Ajustes -> Alarmas (guardado en la app, no en esta carpeta):
+        Alarma progresiva (por defecto) o normal. Progresiva: entre los
+        niveles amarillo y rojo, el pitido amarillo parte al 20% del
+        volumen cada 10 s y sube de a poco hasta volumen máximo cada 5 s;
+        pasado el nivel rojo, la alarma roja (o, con Sonidos al azar,
+        cualquiera de los sonidos).
+        Cuándo parten las alarmas: 0% / 15%, 10% / 20% o 10% / 30% sobre
+        el límite (por defecto 10% / 30%). Alarma de voz al 50% sobre el
+        límite: siempre activa (viene en la app).
+
+Opciones en Ajustes -> Opciones (guardadas en la app, no en esta carpeta):
+        Idioma (English / Español de Chile), Sonidos al azar, alarmas en la
+        Ruta 41 (desde el aeropuerto de La Serena) y alarmas en el Recinto
+        (recinto AURA en La Serena, Av. Juan Cisternas 1500: 20 km/h, 30 en
+        las calles principales; activadas por defecto).
+
+Privacidad
+----------
+Esta aplicación se desarrolló solo para ayudar al conductor a mantener
+una velocidad adecuada. Nunca envía datos a internet y nunca graba,
+transmite ni comparte información con nadie.
+(La app de Android ni siquiera tiene permiso para usar internet. Tu
+posición y velocidad solo se guardan en memoria mientras funciona.)
+
+Los permisos requeridos sirven para que el teléfono pueda ir en tu
+bolsillo y aun así avisarte si vas muy rápido. Cuando no estás en los
+caminos del cerro, la app queda en un modo de reposo (GPS apagado,
+posición aproximada cada 20 segundos).
 ''';
 
 class AppConfig {
@@ -220,6 +291,7 @@ class AppConfig {
     final debug = await loadDebugMode().catchError((_) => false);
     var ruta41 = await loadToggle(ruta41Toggle).catchError((_) => false);
     var recinto = await loadToggle(recintoToggle).catchError((_) => true);
+    language.value = await loadLanguage().catchError((_) => Lang.en);
     final escalating = await loadEscalating().catchError((_) => true);
     var thresholds = await loadThresholds().catchError((_) => Thresholds.standard);
     final fallback = AppConfig(

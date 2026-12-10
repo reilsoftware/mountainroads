@@ -13,13 +13,37 @@ import 'road.dart';
 import 'service.dart';
 import 'settings.dart';
 import 'tracker.dart';
+import 'lang.dart';
 
 bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
 
 void main() => runApp(const MountainRoadsApp());
 
-class MountainRoadsApp extends StatelessWidget {
+class MountainRoadsApp extends StatefulWidget {
   const MountainRoadsApp({super.key});
+
+  @override
+  State<MountainRoadsApp> createState() => _MountainRoadsAppState();
+}
+
+class _MountainRoadsAppState extends State<MountainRoadsApp> {
+  @override
+  void initState() {
+    super.initState();
+    language.addListener(_languageChanged);
+    loadLanguage().then((l) => language.value = l).ignore();
+  }
+
+  @override
+  void dispose() {
+    language.removeListener(_languageChanged);
+    super.dispose();
+  }
+
+  // Every screen, including the ones under Settings, shows the new language.
+  void _languageChanged() {
+    if (mounted) rebuildAll(context);
+  }
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -75,7 +99,12 @@ class _SpeedScreenState extends State<SpeedScreen> with WidgetsBindingObserver {
   Future<void> _setup() async {
     await Permission.notification.request();
     if (!await Permission.locationWhenInUse.request().isGranted) {
-      return setState(() => _permissionProblem = 'Location permission is needed to show your speed.');
+      return setState(
+        () => _permissionProblem = tr(
+          'Location permission is needed to show your speed.',
+          'Se necesita el permiso de ubicación para mostrar tu velocidad.',
+        ),
+      );
     }
     // "Allow all the time" lets tracking restart after a reboot.
     final always = await Permission.locationAlways.request().isGranted;
@@ -126,13 +155,20 @@ class _SpeedScreenState extends State<SpeedScreen> with WidgetsBindingObserver {
     void say(String text) => messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 2)));
-    if (s.lat == null || s.lon == null) return say('No GPS position yet');
+    if (s.lat == null || s.lon == null) return say(tr('No GPS position yet', 'Todavía no hay posición GPS'));
     try {
       recordSign(limit, down: _signDown, lat: s.lat!, lon: s.lon!);
     } on FileSystemException {
-      return say('Could not save: allow SD card access in Settings');
+      return say(
+        tr(
+          'Could not save: allow SD card access in Settings',
+          'No se pudo guardar: permite el acceso a la tarjeta SD en Ajustes',
+        ),
+      );
     }
-    say('Saved ${limit}_${_signDown ? 'down' : 'up'}.txt  ${s.lat!.toStringAsFixed(5)}, ${s.lon!.toStringAsFixed(5)}');
+    say(
+      '${tr('Saved', 'Guardado')} ${limit}_${_signDown ? 'down' : 'up'}.txt  ${s.lat!.toStringAsFixed(5)}, ${s.lon!.toStringAsFixed(5)}',
+    );
     final config = await AppConfig.load();
     if (mounted) setState(() => _config = config);
     if (_isAndroid) {
@@ -148,7 +184,7 @@ class _SpeedScreenState extends State<SpeedScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final s = _state;
     final speed = _Panel(
-      title: 'Your Speed',
+      title: tr('Your Speed', 'Tu velocidad'),
       unit: 'km/h',
       child: Text(
         s.speedKmh == null ? '--' : s.speedKmh!.round().toString(),
@@ -163,7 +199,7 @@ class _SpeedScreenState extends State<SpeedScreen> with WidgetsBindingObserver {
             onSign: _recordSign,
           )
         : _Panel(
-            title: 'Speed Limit',
+            title: tr('Speed Limit', 'Límite de velocidad'),
             unit: s.onRoad ? 'km/h' : '',
             child: !s.hasFix
                 ? const Text('--', style: TextStyle(fontSize: 200, color: Colors.white70, height: 1))
@@ -196,7 +232,7 @@ class _SpeedScreenState extends State<SpeedScreen> with WidgetsBindingObserver {
 
     return Scaffold(
       floatingActionButton: FloatingActionButton.small(
-        tooltip: 'Settings',
+        tooltip: tr('Settings', 'Ajustes'),
         onPressed: _openSettings,
         backgroundColor: Colors.black54,
         foregroundColor: Colors.white,
@@ -215,7 +251,7 @@ class _SpeedScreenState extends State<SpeedScreen> with WidgetsBindingObserver {
                     const Text('Mountain Roads', style: TextStyle(fontSize: 18, color: Colors.white70)),
                     const Spacer(),
                     IconButton(
-                      tooltip: 'Test sounds',
+                      tooltip: tr('Test sounds', 'Probar sonidos'),
                       icon: const Icon(Icons.volume_up, color: Colors.white70),
                       onPressed: _testSound,
                     ),
@@ -238,11 +274,15 @@ class _SpeedScreenState extends State<SpeedScreen> with WidgetsBindingObserver {
                 if (_permissionProblem != null || _needsAlways) ...[
                   const SizedBox(height: 12),
                   Text(
-                    _permissionProblem ?? 'Set Location to "Allow all the time" so speed is watched after a restart.',
+                    _permissionProblem ??
+                        tr(
+                          'Set Location to "Allow all the time" so speed is watched after a restart.',
+                          'Pon la ubicación en "Permitir todo el tiempo" para vigilar la velocidad después de reiniciar.',
+                        ),
                     textAlign: TextAlign.center,
                     style: const TextStyle(fontSize: 16, color: Colors.white),
                   ),
-                  TextButton(onPressed: openAppSettings, child: const Text('Open settings')),
+                  TextButton(onPressed: openAppSettings, child: Text(tr('Open settings', 'Abrir ajustes'))),
                 ],
               ],
             ),
@@ -255,12 +295,12 @@ class _SpeedScreenState extends State<SpeedScreen> with WidgetsBindingObserver {
   Widget _statusLine(TrackerState s) {
     const style = TextStyle(fontSize: 22, color: Colors.white);
     if (s.error != null) return Text(s.error!, textAlign: TextAlign.center, style: style);
-    if (!s.hasFix) return const Text('Waiting for GPS…', style: TextStyle(fontSize: 22, color: Colors.white70));
+    if (!s.hasFix) {
+      return Text(tr('Waiting for GPS…', 'Esperando GPS…'), style: const TextStyle(fontSize: 22, color: Colors.white70));
+    }
     if (s.onRoad) return const SizedBox.shrink();
     return Column(
-      children: [
-        Text('${s.nearestRoad} ${formatDistance(s.distanceM!)} away', textAlign: TextAlign.center, style: style),
-      ],
+      children: [Text(distanceText(s), textAlign: TextAlign.center, style: style)],
     );
   }
 }
@@ -319,7 +359,7 @@ class _SignPad extends StatelessWidget {
               Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('limit', style: TextStyle(fontSize: 18, fontWeight: FontWeight.normal)),
+                  Text(tr('limit', 'límite'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.normal)),
                   Text(limit),
                 ],
               ),

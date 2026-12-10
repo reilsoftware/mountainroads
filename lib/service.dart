@@ -18,7 +18,7 @@ Future<void> startTrackingService({required bool startOnBoot}) async {
       autoStartOnBoot: startOnBoot,
       isForegroundMode: true,
       initialNotificationTitle: 'Mountain Roads',
-      initialNotificationContent: 'Starting…',
+      initialNotificationContent: 'Starting… / Iniciando…',
       foregroundServiceTypes: [AndroidForegroundType.location],
     ),
     // iOS runs the tracker inside the app instead (see main.dart).

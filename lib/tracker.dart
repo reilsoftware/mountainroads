@@ -7,6 +7,7 @@ import 'package:geolocator/geolocator.dart';
 import 'beeper.dart';
 import 'config.dart';
 import 'road.dart';
+import 'lang.dart';
 
 /// Further than this from the mountain roads, location is checked rarely and
 /// coarsely to save battery.
@@ -88,16 +89,28 @@ class TrackerState {
   /// One line for the Android notification (no speed, so it changes rarely).
   String get summary {
     if (error != null) return error!;
-    if (!hasFix) return 'Waiting for GPS…';
-    if (onRoad) return '${recinto ? 'In the AURA recinto' : 'On the mountain road'} · limit ${limitKmh!.round()} km/h';
-    return '$nearestRoad ${formatDistance(distanceM!)} away${sleeping ? ' · low power' : ''}';
+    if (!hasFix) return tr('Waiting for GPS…', 'Esperando GPS…');
+    if (onRoad) {
+      final where = recinto
+          ? tr('In the AURA recinto', 'En el recinto AURA')
+          : tr('On the mountain road', 'En el camino del cerro');
+      return '$where · ${tr('limit', 'límite')} ${limitKmh!.round()} km/h';
+    }
+    return '${distanceText(this)}${sleeping ? tr(' · low power', ' · ahorro de energía') : ''}';
   }
 
   /// What the distance is to: whichever of our roads is nearer.
-  String get nearestRoad => recinto ? 'AURA recinto' : 'Mountain road';
+  String get nearestRoad => recinto ? tr('AURA recinto', 'Recinto AURA') : tr('Mountain road', 'Camino del cerro');
 }
 
-String formatDistance(double m) => m < 1000 ? '${m.round()} m' : '${(m / 1000).toStringAsFixed(m < 10000 ? 1 : 0)} km';
+/// "Mountain road 3.2 km away" / "Camino del cerro a 3,2 km".
+String distanceText(TrackerState s) =>
+    tr('${s.nearestRoad} ${formatDistance(s.distanceM!)} away', '${s.nearestRoad} a ${formatDistance(s.distanceM!)}');
+
+/// Spanish uses a decimal comma.
+String formatDistance(double m) => m < 1000
+    ? '${m.round()} m'
+    : '${tr((m / 1000).toStringAsFixed(m < 10000 ? 1 : 0), (m / 1000).toStringAsFixed(m < 10000 ? 1 : 0).replaceAll('.', ','))} km';
 
 /// Watches position, matches it to the mountain roads and beeps when
 /// speeding. Runs in the Android background service, or in the app on iOS.
@@ -134,11 +147,7 @@ class Tracker {
     config = await AppConfig.load();
     _road = Road.fromJson(await rootBundle.loadString('assets/road.json'), optional: {if (config.ruta41) 'ruta41'})
       ..applySigns(config.signs);
-    await _beeper.init(
-      lowPath: config.lowSoundPath,
-      loudPath: config.loudSoundPath,
-      randomAlarm: config.randomAlarm,
-    );
+    await _beeper.init(lowPath: config.lowSoundPath, loudPath: config.loudSoundPath, randomAlarm: config.randomAlarm);
     _sleeping = null; // re-pick the GPS mode on the next fix
     if (_sub != null) {
       // Google Location Accuracy may have been turned on: try the fused

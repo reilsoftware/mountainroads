@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'lang.dart';
+
 /// Within this distance of the road centreline you count as "on the mountain".
 const double onRoadThresholdM = 40;
 
@@ -216,7 +218,10 @@ class Thresholds {
 
   String get key => '${_two(warn)}${_two(danger)}${percent ? 'percent' : ''}';
 
-  String get description => percent ? '$warn% / $danger% over' : '$warn / $danger km/h over';
+  String get description => tr(
+    percent ? '$warn% / $danger% over' : '$warn / $danger km/h over',
+    percent ? '$warn% / $danger% sobre el límite' : '$warn / $danger km/h sobre el límite',
+  );
 
   /// Short label for the menus, e.g. "10% / 30%" or "10 / 20 km/h".
   String get label => percent ? '$warn% / $danger%' : '$warn / $danger km/h';
@@ -235,8 +240,7 @@ class Thresholds {
   /// Speeds where the yellow, red and voice alarms start.
   double warnKmh(double limitKmh) => _over(limitKmh, warn);
   double dangerKmh(double limitKmh) => _over(limitKmh, danger);
-  double extremeKmh(double limitKmh) =>
-      math.max(dangerKmh(limitKmh), limitKmh * (1 + extremePercent / 100));
+  double extremeKmh(double limitKmh) => math.max(dangerKmh(limitKmh), limitKmh * (1 + extremePercent / 100));
 
   /// 0 at the yellow alarm's start, 1 at the red one's (for the escalating alarm).
   double warnLevel(double speedKmh, double limitKmh) {

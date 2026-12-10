@@ -9,6 +9,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'config.dart';
+import 'lang.dart';
 import 'road.dart';
 
 bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
@@ -27,25 +28,35 @@ Future<void> _openPage(String page) async {
 /// One line in the permissions list: its status, how to switch it on, and
 /// which Android settings page tapping its name opens.
 class _Item {
-  final String title;
-  final String detail;
+  final String Function() _title, _detail;
   final bool required;
   final Future<bool> Function() check;
   final Future<void> Function() enable;
   final String page;
-  final String action;
+  final bool turnOn; // button says "Turn on" rather than "Allow"
 
   const _Item(
-    this.title,
-    this.detail, {
+    this._title,
+    this._detail, {
     required this.check,
     required this.enable,
     required this.page,
     this.required = true,
-    this.action = 'Allow',
+    this.turnOn = false,
   });
 
-  factory _Item.permission(String title, String detail, Permission p, String page, {bool required = true}) => _Item(
+  String get title => _title();
+  String get detail => _detail();
+  String get action => turnOn ? tr('Turn on', 'Activar') : tr('Allow', 'Permitir');
+  String get done => turnOn ? tr('On', 'Activado') : tr('Allowed', 'Permitido');
+
+  factory _Item.permission(
+    String Function() title,
+    String Function() detail,
+    Permission p,
+    String page, {
+    bool required = true,
+  }) => _Item(
     title,
     detail,
     required: required,
@@ -58,8 +69,11 @@ class _Item {
 }
 
 final _sdItem = _Item.permission(
-  'SD card access (optional)',
-  'Lets the app use the settings folder $configDir: your own sounds, alarm levels, colours, and debug files.',
+  () => tr('SD card access (optional)', 'Acceso a la tarjeta SD (opcional)'),
+  () => tr(
+    'Lets the app use the settings folder $configDir: your own sounds, colours, and debug files.',
+    'Permite que la app use la carpeta de ajustes $configDir: tus propios sonidos, colores y archivos de depuración.',
+  ),
   Permission.manageExternalStorage,
   'allFiles',
   required: false,
@@ -67,40 +81,57 @@ final _sdItem = _Item.permission(
 
 final _items = [
   _Item(
-    'Location switched on',
-    'The phone\'s main Location switch (quick settings).',
+    () => tr('Location switched on', 'Ubicación activada'),
+    () => tr(
+      'The phone\'s main Location switch (quick settings).',
+      'El interruptor principal de Ubicación del teléfono (ajustes rápidos).',
+    ),
     page: 'location',
-    action: 'Turn on',
+    turnOn: true,
     check: Geolocator.isLocationServiceEnabled,
     enable: () => _openPage('location'),
   ),
-  _Item.permission('Location', 'Needed to measure your speed.', Permission.locationWhenInUse, 'app'),
   _Item.permission(
-    'Location all the time',
-    'Keeps watching speed after a restart and with the app closed.',
+    () => tr('Location', 'Ubicación'),
+    () => tr('Needed to measure your speed.', 'Necesaria para medir tu velocidad.'),
+    Permission.locationWhenInUse,
+    'app',
+  ),
+  _Item.permission(
+    () => tr('Location all the time', 'Ubicación todo el tiempo'),
+    () => tr(
+      'Keeps watching speed after a restart and with the app closed.',
+      'Sigue vigilando la velocidad después de reiniciar y con la app cerrada.',
+    ),
     Permission.locationAlways,
     'app',
   ),
   _Item.permission(
-    'Notifications',
-    'Shows the "Mountain Roads" status while it runs.',
+    () => tr('Notifications', 'Notificaciones'),
+    () => tr(
+      'Shows the "Mountain Roads" status while it runs.',
+      'Muestra el estado de "Mountain Roads" mientras funciona.',
+    ),
     Permission.notification,
     'notifications',
   ),
   if (_isAndroid)
     _Item.permission(
-      'Battery: unrestricted',
-      'Stops Android from putting the app to sleep.',
+      () => tr('Battery: unrestricted', 'Batería: sin restricciones'),
+      () => tr('Stops Android from putting the app to sleep.', 'Evita que Android ponga la app a dormir.'),
       Permission.ignoreBatteryOptimizations,
       'battery',
     ),
   if (_isAndroid)
     _Item(
-      'Google Location Accuracy (optional)',
-      'Faster, battery-friendly location using Wi-Fi and mobile networks. Without it the app uses GPS only.',
+      () => tr('Google Location Accuracy (optional)', 'Precisión de ubicación de Google (opcional)'),
+      () => tr(
+        'Faster, battery-friendly location using Wi-Fi and mobile networks. Without it the app uses GPS only.',
+        'Ubicación más rápida y que gasta menos batería, usando Wi-Fi y redes móviles. Sin ella la app usa solo GPS.',
+      ),
       required: false,
       page: 'googleAccuracy',
-      action: 'Turn on',
+      turnOn: true,
       check: () async => await _channel.invokeMethod<bool>('googleAccuracy') ?? false,
       enable: () => _channel.invokeMethod<bool>('enableGoogleAccuracy'),
     ),
@@ -171,7 +202,7 @@ mixin _Live<T extends StatefulWidget> on State<T>, WidgetsBindingObserver {
     subtitle: Text(item.detail),
     onTap: () => _openPage(item.page),
     trailing: _on[item] == true
-        ? Text(item.action == 'Allow' ? 'Allowed' : 'On', style: const TextStyle(color: Colors.green))
+        ? Text(item.done, style: const TextStyle(color: Colors.green))
         : TextButton(onPressed: () => _enable(item), child: Text(item.action)),
   );
 }
@@ -190,49 +221,60 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
   Widget build(BuildContext context) {
     final c = _config;
     final missing = _items.where((i) => i.required && _on[i] == false).length;
-    String onOff(bool on) => on ? 'on' : 'off';
+    String onOff(bool on) => on ? tr('on', 'sí') : tr('off', 'no');
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: AppBar(title: Text(tr('Settings', 'Ajustes'))),
       body: ListView(
         children: [
           _MenuTile(
             Icons.verified_user_outlined,
-            'Permissions',
+            tr('Permissions', 'Permisos'),
             _on.isEmpty
                 ? ' '
                 : missing == 0
-                ? 'All required permissions allowed'
-                : '$missing required ${missing == 1 ? 'permission needs' : 'permissions need'} attention',
+                ? tr('All required permissions allowed', 'Todos los permisos necesarios están dados')
+                : tr(
+                    '$missing required ${missing == 1 ? 'permission needs' : 'permissions need'} attention',
+                    missing == 1 ? 'Falta 1 permiso necesario' : 'Faltan $missing permisos necesarios',
+                  ),
             warn: missing > 0,
             onTap: () => _open(const _PermissionsPage()),
           ),
           _MenuTile(
             Icons.notifications_active_outlined,
-            'Alarms',
-            '${c.escalating ? 'Escalating' : 'Normal'} · ${c.thresholds.description} · voice at 50% over',
+            tr('Alarms', 'Alarmas'),
+            '${c.escalating ? tr('Escalating', 'Progresiva') : tr('Normal', 'Normal')} · ${c.thresholds.description} · '
+            '${tr('voice at 50% over', 'voz al 50% sobre el límite')}',
             onTap: () => _open(const _AlarmsPage()),
           ),
           _MenuTile(
             Icons.toggle_on_outlined,
-            'Toggles',
-            'Random sounds ${onOff(c.randomAlarm)} · Ruta 41 alarms ${onOff(c.ruta41)} · '
-                'Recinto alarms ${onOff(c.recinto)}',
+            tr('Toggles', 'Opciones'),
+            tr(
+              'English · Random sounds ${onOff(c.randomAlarm)} · Ruta 41 alarms ${onOff(c.ruta41)} · '
+                  'Recinto alarms ${onOff(c.recinto)}',
+              'Español · Sonidos al azar: ${onOff(c.randomAlarm)} · Alarmas Ruta 41: ${onOff(c.ruta41)} · '
+                  'Alarmas Recinto: ${onOff(c.recinto)}',
+            ),
             onTap: () => _open(const _TogglesPage()),
           ),
           _MenuTile(
             Icons.bug_report_outlined,
-            'Debug mode',
-            c.debugMode ? 'On: recording speed signs' : 'Off',
+            tr('Debug mode', 'Modo depuración'),
+            c.debugMode ? tr('On: recording speed signs', 'Activado: grabando señales') : tr('Off', 'Desactivado'),
             onTap: () => _open(const _DebugPage()),
           ),
           _MenuTile(
             Icons.sd_card_outlined,
-            'SD Card / Settings Folder',
+            tr('SD Card / Settings Folder', 'Tarjeta SD / Carpeta de ajustes'),
             !_isAndroid
-                ? 'ReadMe (the settings folder is Android only)'
+                ? tr(
+                    'ReadMe (the settings folder is Android only)',
+                    'Léeme (la carpeta de ajustes es solo para Android)',
+                  )
                 : c.folderAvailable
-                ? '$configDir · ReadMe'
-                : 'Not allowed yet · ReadMe',
+                ? '$configDir · ${tr('ReadMe', 'Léeme')}'
+                : tr('Not allowed yet · ReadMe', 'Aún sin permiso · Léeme'),
             onTap: () => _open(const _FolderPage()),
           ),
         ],
@@ -269,16 +311,28 @@ class _PermissionsPage extends StatefulWidget {
 class _PermissionsPageState extends State<_PermissionsPage> with WidgetsBindingObserver, _Live {
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Permissions')),
+    appBar: AppBar(title: Text(tr('Permissions', 'Permisos'))),
     body: ListView(
       padding: _listPadding(context),
       children: [
-        const _Text(
-          'The required permissions let your phone stay in your pocket and still alarm you if you '
-          'are going too fast. When you are not on the Mountain Roads the app is in a sleep-like '
-          'mode: GPS off, checking your rough position only every 20 seconds.',
+        _Text(
+          tr(
+            'The required permissions let your phone stay in your pocket and still alarm you if you '
+                'are going too fast. When you are not on the Mountain Roads the app is in a sleep-like '
+                'mode: GPS off, checking your rough position only every 20 seconds.',
+            'Los permisos necesarios permiten que el teléfono vaya en tu bolsillo y aun así te avise si '
+                'vas muy rápido. Cuando no estás en los caminos del cerro, la app queda en reposo: '
+                'GPS apagado, revisando tu posición aproximada solo cada 20 segundos.',
+          ),
         ),
-        if (_isAndroid) const _Text('Tap a name to open its Android settings page.', small: true),
+        if (_isAndroid)
+          _Text(
+            tr(
+              'Tap a name to open its Android settings page.',
+              'Toca un nombre para abrir su página de ajustes de Android.',
+            ),
+            small: true,
+          ),
         for (final item in _items) _row(item),
       ],
     ),
@@ -317,34 +371,49 @@ class _AlarmsPageState extends State<_AlarmsPage> with WidgetsBindingObserver, _
     final c = _config;
     final secret = Thresholds.secretChoices.contains(c.thresholds);
     return Scaffold(
-      appBar: AppBar(title: const Text('Alarms')),
+      appBar: AppBar(title: Text(tr('Alarms', 'Alarmas'))),
       body: ListView(
         padding: _listPadding(context),
         children: [
-          const _Header('Alarm'),
+          _Header(tr('Alarm', 'Alarma')),
           RadioGroup<bool>(
             groupValue: c.escalating,
             onChanged: (v) => _set(() => saveEscalating(v!)),
-            child: const Column(
+            child: Column(
               children: [
                 RadioListTile(
                   value: true,
-                  title: Text('Escalating (default)'),
+                  title: Text(tr('Escalating (default)', 'Progresiva (por defecto)')),
                   subtitle: Text(
-                    'Between the yellow and red levels the yellow beep starts at 20% volume every 10 s and '
-                    'rises steadily to full volume every 5 s. Past the red level the red alarm, or with '
-                    'Random sounds any of the sounds.',
+                    tr(
+                      'Between the yellow and red levels the yellow beep starts at 20% volume every 10 s and '
+                          'rises steadily to full volume every 5 s. Past the red level the red alarm, or with '
+                          'Random sounds any of the sounds.',
+                      'Entre los niveles amarillo y rojo, el pitido amarillo parte al 20% del volumen cada 10 s y '
+                          'sube de a poco hasta volumen máximo cada 5 s. Pasado el nivel rojo, la alarma roja o, con '
+                          'Sonidos al azar, cualquiera de los sonidos.',
+                    ),
                   ),
                 ),
                 RadioListTile(
                   value: false,
-                  title: Text('Normal'),
-                  subtitle: Text('The yellow or red alarm at full volume, every 5 s.'),
+                  title: Text(tr('Normal', 'Normal')),
+                  subtitle: Text(
+                    tr(
+                      'The yellow or red alarm at full volume, every 5 s.',
+                      'La alarma amarilla o roja a volumen máximo, cada 5 s.',
+                    ),
+                  ),
                 ),
               ],
             ),
           ),
-          const _Header('When the alarms start (yellow / red, over the limit)'),
+          _Header(
+            tr(
+              'When the alarms start (yellow / red, over the limit)',
+              'Cuándo parten las alarmas (amarilla / roja, sobre el límite)',
+            ),
+          ),
           RadioGroup<Thresholds>(
             groupValue: c.thresholds,
             onChanged: (t) => _set(() => saveThresholds(t!)),
@@ -353,16 +422,21 @@ class _AlarmsPageState extends State<_AlarmsPage> with WidgetsBindingObserver, _
                 for (final t in Thresholds.choices)
                   RadioListTile(
                     value: t,
-                    title: Text('${t.label}${t == Thresholds.standard ? ' (default)' : ''}'),
+                    title: Text('${t.label}${t == Thresholds.standard ? tr(' (default)', ' (por defecto)') : ''}'),
                   ),
               ],
             ),
           ),
-          const _Header('Voice alarm'),
+          _Header(tr('Voice alarm', 'Alarma de voz')),
           // Always on: shown switched on, and tapping it changes nothing.
           SwitchListTile(
-            title: const Text('50% over the limit'),
-            subtitle: const Text('Always on (cannot be turned off). Plays one of the voice recordings at random.'),
+            title: Text(tr('50% over the limit', '50% sobre el límite')),
+            subtitle: Text(
+              tr(
+                'Always on (cannot be turned off). Plays one of the voice recordings at random.',
+                'Siempre activa (no se puede apagar). Toca una de las grabaciones de voz al azar.',
+              ),
+            ),
             value: true,
             onChanged: (_) {},
           ),
@@ -372,7 +446,7 @@ class _AlarmsPageState extends State<_AlarmsPage> with WidgetsBindingObserver, _
               alignment: Alignment.centerLeft,
               child: OutlinedButton.icon(
                 icon: const Icon(Icons.play_arrow),
-                label: const Text('Play a voice alarm'),
+                label: Text(tr('Play a voice alarm', 'Escuchar una alarma de voz')),
                 onPressed: _playVoice,
               ),
             ),
@@ -380,8 +454,8 @@ class _AlarmsPageState extends State<_AlarmsPage> with WidgetsBindingObserver, _
           const Divider(),
           ListTile(
             leading: const Icon(Icons.lock_outline),
-            title: const Text('Secret'),
-            subtitle: secret ? Text('In use: ${c.thresholds.label}') : null,
+            title: Text(tr('Secret', 'Secreto')),
+            subtitle: secret ? Text('${tr('In use', 'En uso')}: ${c.thresholds.label}') : null,
             trailing: const Icon(Icons.chevron_right),
             onTap: () async {
               await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _SecretPage()));
@@ -404,11 +478,16 @@ class _SecretPage extends StatefulWidget {
 class _SecretPageState extends State<_SecretPage> with WidgetsBindingObserver, _Live {
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Secret')),
+    appBar: AppBar(title: Text(tr('Secret', 'Secreto'))),
     body: ListView(
       padding: _listPadding(context),
       children: [
-        const _Header('When the alarms start (yellow / red, over the limit)'),
+        _Header(
+          tr(
+            'When the alarms start (yellow / red, over the limit)',
+            'Cuándo parten las alarmas (amarilla / roja, sobre el límite)',
+          ),
+        ),
         RadioGroup<Thresholds>(
           groupValue: _config.thresholds,
           onChanged: (t) async {
@@ -416,18 +495,29 @@ class _SecretPageState extends State<_SecretPage> with WidgetsBindingObserver, _
             _reloadService();
             await _refresh();
           },
-          child: const Column(
+          child: Column(
             children: [
               RadioListTile(
-                value: Thresholds(10, 20, percent: false),
-                title: Text('10 / 20 km/h'),
-                subtitle: Text('Fixed km/h over the limit: 30 and 40 in a 20 zone.'),
+                value: const Thresholds(10, 20, percent: false),
+                title: const Text('10 / 20 km/h'),
+                subtitle: Text(
+                  tr(
+                    'Fixed km/h over the limit: 30 and 40 in a 20 zone.',
+                    'km/h fijos sobre el límite: 30 y 40 en una zona de 20.',
+                  ),
+                ),
               ),
-              RadioListTile(value: Thresholds(15, 30), title: Text('15% / 30%')),
+              const RadioListTile(value: Thresholds(15, 30), title: Text('15% / 30%')),
             ],
           ),
         ),
-        const _Text('Picking one of the normal choices in Alarms turns these off.', small: true),
+        _Text(
+          tr(
+            'Picking one of the normal choices in Alarms turns these off.',
+            'Elegir una de las opciones normales en Alarmas desactiva estas.',
+          ),
+          small: true,
+        ),
       ],
     ),
   );
@@ -451,32 +541,57 @@ class _TogglesPageState extends State<_TogglesPage> with WidgetsBindingObserver,
   Widget build(BuildContext context) {
     final c = _config;
     return Scaffold(
-      appBar: AppBar(title: const Text('Toggles')),
+      appBar: AppBar(title: Text(tr('Toggles', 'Opciones'))),
       body: ListView(
         padding: _listPadding(context),
         children: [
+          const _Header('Language / Idioma'),
+          RadioGroup<Lang>(
+            groupValue: language.value,
+            onChanged: (l) => _set(() => saveLanguage(l!)),
+            child: const Column(
+              children: [
+                RadioListTile(value: Lang.en, title: Text('English (default)')),
+                RadioListTile(value: Lang.es, title: Text('Español (Chile)')),
+              ],
+            ),
+          ),
+          const Divider(),
           SwitchListTile(
-            title: const Text('Random sounds'),
-            subtitle: const Text(
-              'Each alarm picks a sound at random: yellow from the beep and 2 fun sounds, '
-              'red from the loud beep and 3. Default off.',
+            title: Text(tr('Random sounds', 'Sonidos al azar')),
+            subtitle: Text(
+              tr(
+                'Each alarm picks a sound at random: yellow from the beep and 2 fun sounds, '
+                    'red from the loud beep and 3. Default off.',
+                'Cada alarma elige un sonido al azar: la amarilla entre el pitido y 2 sonidos divertidos, '
+                    'la roja entre el pitido fuerte y 3. Desactivado por defecto.',
+              ),
             ),
             value: c.randomAlarm,
             onChanged: (on) => _set(() => saveRandomAlarm(on)),
           ),
           SwitchListTile(
-            title: const Text('Ruta 41 alarms'),
-            subtitle: const Text(
-              'Also watch Ruta 41 from La Serena airport to Control Puerta (limits from signs, Nov 2026). Default off.',
+            title: Text(tr('Ruta 41 alarms', 'Alarmas en la Ruta 41')),
+            subtitle: Text(
+              tr(
+                'Also watch Ruta 41 from La Serena airport to Control Puerta (limits from signs, Nov 2026). Default off.',
+                'También vigila la Ruta 41 desde el aeropuerto de La Serena hasta Control Puerta '
+                    '(límites según las señales, nov 2026). Desactivado por defecto.',
+              ),
             ),
             value: c.ruta41,
             onChanged: (on) => _set(() => saveToggle(ruta41Toggle, on)),
           ),
           SwitchListTile(
-            title: const Text('Recinto alarms'),
-            subtitle: const Text(
-              'Alarms in the AURA recinto in La Serena (Av. Juan Cisternas 1500), 20 km/h, 30 on the main roads. '
-              'When off, speed, limit and colours still show there but there is no sound. Default on.',
+            title: Text(tr('Recinto alarms', 'Alarmas en el Recinto')),
+            subtitle: Text(
+              tr(
+                'Alarms in the AURA recinto in La Serena (Av. Juan Cisternas 1500), 20 km/h, 30 on the main roads. '
+                    'When off, speed, limit and colours still show there but there is no sound. Default on.',
+                'Alarmas en el recinto AURA en La Serena (Av. Juan Cisternas 1500), 20 km/h, 30 en las calles '
+                    'principales. Desactivadas, igual se ven la velocidad, el límite y los colores, pero sin sonido. '
+                    'Activadas por defecto.',
+              ),
             ),
             value: c.recinto,
             onChanged: (on) => _set(() => saveToggle(recintoToggle, on)),
@@ -499,21 +614,26 @@ class _DebugPageState extends State<_DebugPage> with WidgetsBindingObserver, _Li
   Widget build(BuildContext context) {
     final c = _config;
     return Scaffold(
-      appBar: AppBar(title: const Text('Debug mode')),
+      appBar: AppBar(title: Text(tr('Debug mode', 'Modo depuración'))),
       body: ListView(
         padding: _listPadding(context),
         children: [
           Card(
             margin: const EdgeInsets.fromLTRB(16, 8, 16, 8),
             color: Theme.of(context).colorScheme.errorContainer,
-            child: const ListTile(
-              leading: Icon(Icons.warning_amber),
-              title: Text('Debug files will be written to your SD card but no other information sharing is enabled.'),
+            child: ListTile(
+              leading: const Icon(Icons.warning_amber),
+              title: Text(
+                tr(
+                  'Debug files will be written to your SD card but no other information sharing is enabled.',
+                  'Los archivos de depuración se guardan en tu tarjeta SD, pero no se comparte ninguna otra información.',
+                ),
+              ),
             ),
           ),
           SwitchListTile(
-            title: const Text('Debug mode'),
-            subtitle: const Text('Default off.'),
+            title: Text(tr('Debug mode', 'Modo depuración')),
+            subtitle: Text(tr('Default off.', 'Desactivado por defecto.')),
             value: c.debugMode,
             onChanged: (on) async {
               if (on) await _showDebugNotice(context, folderAvailable: c.folderAvailable);
@@ -521,24 +641,44 @@ class _DebugPageState extends State<_DebugPage> with WidgetsBindingObserver, _Li
               await _refresh();
             },
           ),
-          const _Header('How it works'),
-          const _Text(
-            'The speed limit panel on the main screen becomes a grid of buttons:\n'
-            '• top row: the current limit, then ↑ (driving up the mountain, the default) and ↓ (down).\n'
-            '• 20 to 100: tap the number on a speed sign as you pass it.\n\n'
-            'Each tap adds the current GPS position to a file in $configDir, for example '
-            '60_up.txt or 40_down.txt (one "lat,lon" line per sign). From each sign on, in its direction, '
-            'its limit replaces the built-in one until the next zone change or sign, and that stretch then '
-            'has the same limit going up and down. These files stay on '
-            'the SD card only; edit or delete them there to fix mistakes.',
+          _Header(tr('How it works', 'Cómo funciona')),
+          _Text(
+            tr(
+              'The speed limit panel on the main screen becomes a grid of buttons:\n'
+                  '• top row: the current limit, then ↑ (driving up the mountain, the default) and ↓ (down).\n'
+                  '• 20 to 100: tap the number on a speed sign as you pass it.\n\n'
+                  'Each tap adds the current GPS position to a file in $configDir, for example '
+                  '60_up.txt or 40_down.txt (one "lat,lon" line per sign). From each sign on, in its direction, '
+                  'its limit replaces the built-in one until the next zone change or sign, and that stretch then '
+                  'has the same limit going up and down. These files stay on '
+                  'the SD card only; edit or delete them there to fix mistakes.',
+              'El panel del límite de velocidad en la pantalla principal se convierte en una grilla de botones:\n'
+                  '• fila de arriba: el límite actual, luego ↑ (subiendo el cerro, por defecto) y ↓ (bajando).\n'
+                  '• 20 a 100: toca el número de cada señal de velocidad al pasarla.\n\n'
+                  'Cada toque agrega la posición GPS actual a un archivo en $configDir, por ejemplo '
+                  '60_up.txt o 40_down.txt (una línea "lat,lon" por señal). Desde cada señal, en su sentido, '
+                  'su límite reemplaza al de la app hasta el siguiente cambio de zona o señal, y ese tramo queda '
+                  'con el mismo límite subiendo y bajando. Estos archivos quedan solo en la tarjeta SD; '
+                  'edítalos o bórralos ahí para corregir errores.',
+            ),
           ),
           if (_isAndroid) ...[
-            const _Header('Needs SD card access'),
-            const _Text('Signs can only be saved if the app is allowed to use the SD card:'),
+            _Header(tr('Needs SD card access', 'Necesita acceso a la tarjeta SD')),
+            _Text(
+              tr(
+                'Signs can only be saved if the app is allowed to use the SD card:',
+                'Las señales solo se pueden guardar si la app tiene permiso para usar la tarjeta SD:',
+              ),
+            ),
             _row(_sdItem),
-            if (c.folderAvailable) _Info('Recorded signs', '${c.signs.length}'),
+            if (c.folderAvailable) _Info(tr('Recorded signs', 'Señales grabadas'), '${c.signs.length}'),
           ] else
-            const _Text('On iPhone there is no SD card, so signs cannot be saved.'),
+            _Text(
+              tr(
+                'On iPhone there is no SD card, so signs cannot be saved.',
+                'En iPhone no hay tarjeta SD, así que no se pueden guardar señales.',
+              ),
+            ),
         ],
       ),
     );
@@ -556,7 +696,7 @@ class _FolderPageState extends State<_FolderPage> with WidgetsBindingObserver, _
   void _reload() {
     _reloadService();
     _refresh();
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Settings reloaded')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('Settings reloaded', 'Ajustes recargados'))));
   }
 
   @override
@@ -564,7 +704,7 @@ class _FolderPageState extends State<_FolderPage> with WidgetsBindingObserver, _
     final c = _config;
     String sound(String? path, String fallback) => path == null ? fallback : path.split('/').last;
     return Scaffold(
-      appBar: AppBar(title: const Text('SD Card / Settings Folder')),
+      appBar: AppBar(title: Text(tr('SD Card / Settings Folder', 'Tarjeta SD / Carpeta de ajustes'))),
       body: ListView(
         padding: _listPadding(context),
         children: [
@@ -573,41 +713,66 @@ class _FolderPageState extends State<_FolderPage> with WidgetsBindingObserver, _
             child: FilledButton.tonalIcon(
               onPressed: () => _showReadMe(context),
               icon: const Icon(Icons.article_outlined),
-              label: const Text('Read ReadMe'),
+              label: Text(tr('Read ReadMe', 'Leer el Léeme')),
             ),
           ),
           if (!_isAndroid)
-            const _Text(
-              'The settings folder is Android only. On iPhone the app uses the built-in sounds, '
-              'alarms at 10% / 20% over, and standard colours.',
+            _Text(
+              tr(
+                'The settings folder is Android only. On iPhone the app uses the built-in sounds '
+                    'and standard colours.',
+                'La carpeta de ajustes es solo para Android. En iPhone la app usa los sonidos incluidos '
+                    'y los colores normales.',
+              ),
             )
           else ...[
             _row(_sdItem),
-            _Header('Folder: $configDir'),
+            _Header('${tr('Folder', 'Carpeta')}: $configDir'),
             if (!c.folderAvailable)
-              const ListTile(
-                leading: Icon(Icons.folder_off),
-                title: Text('Not available'),
-                subtitle: Text('Allow SD card access to create the folder and its ReadMe.txt.'),
+              ListTile(
+                leading: const Icon(Icons.folder_off),
+                title: Text(tr('Not available', 'No disponible')),
+                subtitle: Text(
+                  tr(
+                    'Allow SD card access to create the folder and its ReadMe.txt.',
+                    'Permite el acceso a la tarjeta SD para crear la carpeta y su ReadMe.txt.',
+                  ),
+                ),
               )
             else ...[
-              _Info('Yellow alarm sound', sound(c.lowSoundPath, 'built-in beep')),
-              _Info('Red alarm sound', sound(c.loudSoundPath, 'built-in beep')),
               _Info(
-                'Warning delay',
-                '${c.alarmDelaySeconds == 0 ? 'immediately' : '${c.alarmDelaySeconds} s'} '
-                '(${c.alarmDelaySeconds}SecondsWarning.txt); after the limit goes down, 5 s more',
+                tr('Yellow alarm sound', 'Sonido alarma amarilla'),
+                sound(c.lowSoundPath, tr('built-in beep', 'pitido incluido')),
               ),
-              _Info('Colours', c.colors == null ? 'standard' : 'ColorBlind.txt'),
-              _Info('Recorded signs', '${c.signs.length}'),
-              const _Info('Maps', 'SpeedZones.png, SpeedZones_Ruta41.png, SpeedZones_Recinto.png'),
-              const _Text('Edit or rename the files on the SD card (see ReadMe), then tap Reload.', small: true),
+              _Info(
+                tr('Red alarm sound', 'Sonido alarma roja'),
+                sound(c.loudSoundPath, tr('built-in beep', 'pitido incluido')),
+              ),
+              _Info(
+                tr('Warning delay', 'Retraso del aviso'),
+                tr(
+                  '${c.alarmDelaySeconds == 0 ? 'immediately' : '${c.alarmDelaySeconds} s'} '
+                      '(${c.alarmDelaySeconds}SecondsWarning.txt); after the limit goes down, 5 s more',
+                  '${c.alarmDelaySeconds == 0 ? 'inmediato' : '${c.alarmDelaySeconds} s'} '
+                      '(${c.alarmDelaySeconds}SecondsWarning.txt); cuando baja el límite, 5 s más',
+                ),
+              ),
+              _Info(tr('Colours', 'Colores'), c.colors == null ? tr('standard', 'normales') : 'ColorBlind.txt'),
+              _Info(tr('Recorded signs', 'Señales grabadas'), '${c.signs.length}'),
+              _Info(tr('Maps', 'Mapas'), 'SpeedZones.png, SpeedZones_Ruta41.png, SpeedZones_Recinto.png'),
+              _Text(
+                tr(
+                  'Edit or rename the files on the SD card (see ReadMe), then tap Reload.',
+                  'Edita o renombra los archivos en la tarjeta SD (ver Léeme) y luego toca Recargar.',
+                ),
+                small: true,
+              ),
               Padding(
                 padding: const EdgeInsets.all(16),
                 child: FilledButton.icon(
                   onPressed: _reload,
                   icon: const Icon(Icons.refresh),
-                  label: const Text('Reload settings folder'),
+                  label: Text(tr('Reload settings folder', 'Recargar carpeta de ajustes')),
                 ),
               ),
             ],
@@ -661,10 +826,18 @@ class _Info extends StatelessWidget {
 Future<void> _showDebugNotice(BuildContext context, {required bool folderAvailable}) => showDialog<void>(
   context: context,
   builder: (context) => AlertDialog(
-    title: const Text('Debug mode'),
+    title: Text(tr('Debug mode', 'Modo depuración')),
     content: Text(
-      'Debug files will be written to your SD card but no other information sharing is enabled.'
-      '${folderAvailable ? '' : '\n\nAllow SD card access first, or nothing can be saved.'}',
+      tr(
+            'Debug files will be written to your SD card but no other information sharing is enabled.',
+            'Los archivos de depuración se guardan en tu tarjeta SD, pero no se comparte ninguna otra información.',
+          ) +
+          (folderAvailable
+              ? ''
+              : tr(
+                  '\n\nAllow SD card access first, or nothing can be saved.',
+                  '\n\nPrimero permite el acceso a la tarjeta SD, o no se podrá guardar nada.',
+                )),
     ),
     actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('OK'))],
   ),
@@ -676,16 +849,16 @@ void _showReadMe(BuildContext context) => showDialog<void>(
   builder: (context) => Dialog.fullscreen(
     child: Scaffold(
       appBar: AppBar(
-        title: const Text('ReadMe'),
+        title: Text(tr('ReadMe', 'Léeme')),
         leading: IconButton(
-          tooltip: 'Close',
+          tooltip: tr('Close', 'Cerrar'),
           icon: const Icon(Icons.close),
           onPressed: () => Navigator.of(context).pop(),
         ),
       ),
-      body: const SingleChildScrollView(
-        padding: EdgeInsets.all(16),
-        child: SelectableText(readMeText, style: TextStyle(fontFamily: 'monospace', fontSize: 14, height: 1.4)),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: SelectableText(readMeText, style: const TextStyle(fontFamily: 'monospace', fontSize: 14, height: 1.4)),
       ),
     ),
   ),
