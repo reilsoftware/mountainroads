@@ -204,6 +204,11 @@ class Thresholds {
   /// Settings -> Alarms.
   static const choices = [Thresholds(0, 15), Thresholds(10, 20), Thresholds(10, 30)];
 
+  /// Settings -> Alarms, 20 and 30 km/h zones: the same choices, plus 10 / 20
+  /// km/h over (the default there).
+  static const slowStandard = Thresholds(10, 20, percent: false);
+  static const slowChoices = [slowStandard, ...choices];
+
   /// Settings -> Alarms -> Secret.
   static const secretChoices = [Thresholds(10, 20, percent: false), Thresholds(15, 30)];
 
@@ -249,11 +254,16 @@ class Thresholds {
   }
 }
 
+/// 20 and 30 km/h zones have their own alarm levels and no voice alarm.
+const slowZoneMaxKmh = 30.0;
+bool isSlowZone(double limitKmh) => limitKmh <= slowZoneMaxKmh;
+
 /// ok: up to the first threshold over the limit (default 10%), warn: more
 /// than that, danger: more than the second threshold (default 30%),
-/// extreme: 50% or more over (and past the second threshold).
+/// extreme: 50% or more over (and past the second threshold), never in a
+/// 20 or 30 km/h zone.
 SpeedStatus classify(double speedKmh, double limitKmh, [Thresholds t = Thresholds.standard]) {
-  if (speedKmh >= t.extremeKmh(limitKmh)) return SpeedStatus.extreme;
+  if (!isSlowZone(limitKmh) && speedKmh >= t.extremeKmh(limitKmh)) return SpeedStatus.extreme;
   if (speedKmh > t.dangerKmh(limitKmh)) return SpeedStatus.danger;
   if (speedKmh > t.warnKmh(limitKmh)) return SpeedStatus.warn;
   return SpeedStatus.ok;

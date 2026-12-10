@@ -339,7 +339,9 @@ class Tracker {
     final speed = _speedKmh(p);
     // Same limits going up and down, so the direction does not matter.
     final match = _road!.match(p.latitude, p.longitude);
-    final status = speed != null && match.onRoad ? classify(speed, match.limitKmh, config.thresholds) : SpeedStatus.ok;
+    final status = speed != null && match.onRoad
+        ? classify(speed, match.limitKmh, config.thresholdsFor(match.limitKmh))
+        : SpeedStatus.ok;
     // The screen changes straight away; the sound waits until the driver has
     // been over the limit for the configured delay (10/20SecondsWarning.txt).
     final now = DateTime.now();
@@ -357,7 +359,7 @@ class Tracker {
     final due = soundDue(now, _overSince, _limitDropAt, config.alarmDelaySeconds);
     _beeper.update(
       alarmsOn && due ? status : SpeedStatus.ok,
-      level: speed != null ? config.thresholds.warnLevel(speed, match.limitKmh) : 0,
+      level: speed != null ? config.thresholdsFor(match.limitKmh).warnLevel(speed, match.limitKmh) : 0,
       escalating: config.escalating,
     );
     if (config.debugMode && speed != null) {

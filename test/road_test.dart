@@ -115,10 +115,26 @@ void main() {
     expect(classify(39, 20, kmh), SpeedStatus.warn);
     // The voice never comes before the red level: in a 20 zone both start at 40.
     expect(kmh.extremeKmh(20), 40);
-    expect(classify(41, 20, kmh), SpeedStatus.extreme);
+    expect(classify(41, 20, kmh), SpeedStatus.danger);
     expect(classify(71, 50, kmh), SpeedStatus.danger);
     expect(classify(76, 50, kmh), SpeedStatus.extreme);
     expect(Thresholds.secretChoices, contains(const Thresholds(15, 30)));
+  });
+
+  test('20 and 30 zones: own levels, never the voice alarm', () {
+    const c = AppConfig();
+    expect(c.thresholdsFor(20), Thresholds.slowStandard);
+    expect(c.thresholdsFor(30), Thresholds.slowStandard);
+    expect(c.thresholdsFor(40), Thresholds.standard);
+    // 10 / 20 km/h over in a 30 zone: yellow past 40, red past 50, no voice at 45 or 100.
+    expect(classify(40, 30, c.thresholdsFor(30)), SpeedStatus.ok);
+    expect(classify(41, 30, c.thresholdsFor(30)), SpeedStatus.warn);
+    expect(classify(51, 30, c.thresholdsFor(30)), SpeedStatus.danger);
+    expect(classify(100, 30, c.thresholdsFor(30)), SpeedStatus.danger);
+    expect(classify(100, 20, Thresholds.standard), SpeedStatus.danger);
+    expect(classify(60, 40, c.thresholdsFor(40)), SpeedStatus.extreme);
+    expect(Thresholds.slowChoices.skip(1), Thresholds.choices);
+    expect(Thresholds.fromKey(const Thresholds(20, 40).key), const Thresholds(20, 40));
   });
 
   test('escalating level runs 0 to 1 across the yellow range', () {

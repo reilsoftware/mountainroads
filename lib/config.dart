@@ -141,6 +141,18 @@ Future<Thresholds> loadThresholds() async {
 Future<void> saveThresholds(Thresholds t) async =>
     (await SharedPreferences.getInstance()).setString(_thresholdsKey, t.key);
 
+/// Settings -> Alarms: alarm levels in 20 and 30 km/h zones (default 10 / 20 km/h over).
+const _slowThresholdsKey = 'slowZoneThresholds';
+
+Future<Thresholds> loadSlowThresholds() async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
+  return Thresholds.fromKey(prefs.getString(_slowThresholdsKey) ?? '') ?? Thresholds.slowStandard;
+}
+
+Future<void> saveSlowThresholds(Thresholds t) async =>
+    (await SharedPreferences.getInstance()).setString(_slowThresholdsKey, t.key);
+
 /// The ReadMe shown in Settings and written to the folder. Settings always
 /// shows this built-in copy, never the file on the SD card.
 /// The ReadMe in the current language (the file on the SD card too).
@@ -193,8 +205,9 @@ Settings -> Alarms (kept in the app, not in this folder):
         10 s and rises steadily to full volume every 5 s; past the red
         level the red alarm (or, with Random sounds, any of the sounds).
         When the alarms start: 0% / 15%, 10% / 20% or 10% / 30% over the
-        limit (default 10% / 30%). Voice alarm at 50% over: always on
-        (built into the app).
+        limit (default 10% / 30%). In 20 and 30 km/h zones: 10 / 20 km/h
+        over (default) or the same % choices, and no voice alarm. Voice
+        alarm at 50% over elsewhere: always on (built into the app).
 
 Switches in Settings -> Toggles (kept in the app, not in this folder):
         Language (English / Spanish, Chile), Random sounds, Ruta 41 alarms (from La Serena airport) and
@@ -264,8 +277,10 @@ Ajustes -> Alarmas (guardado en la app, no en esta carpeta):
         pasado el nivel rojo, la alarma roja (o, con Sonidos al azar,
         cualquiera de los sonidos).
         Cuándo parten las alarmas: 0% / 15%, 10% / 20% o 10% / 30% sobre
-        el límite (por defecto 10% / 30%). Alarma de voz al 50% sobre el
-        límite: siempre activa (viene en la app).
+        el límite (por defecto 10% / 30%). En zonas de 20 y 30 km/h: 10 /
+        20 km/h sobre el límite (por defecto) o las mismas opciones en %,
+        y sin alarma de voz. Alarma de voz al 50% sobre el límite en el
+        resto: siempre activa (viene en la app).
 
 Opciones en Ajustes -> Opciones (guardadas en la app, no en esta carpeta):
         Idioma (English / Español de Chile), Sonidos al azar, alarmas en la
@@ -294,6 +309,10 @@ class AppConfig {
   final bool ruta41;
   final bool recinto; // alarms in the AURA recinto in La Serena
   final Thresholds thresholds;
+  final Thresholds slowThresholds; // 20 and 30 km/h zones
+
+  /// The alarm levels that apply at [limitKmh].
+  Thresholds thresholdsFor(double limitKmh) => isSlowZone(limitKmh) ? slowThresholds : thresholds;
   final bool escalating; // Settings -> Alarms: escalating (default) or normal
   final bool randomAlarm;
   final bool debugMode;
@@ -314,6 +333,7 @@ class AppConfig {
     this.ruta41 = false,
     this.recinto = true,
     this.thresholds = Thresholds.standard,
+    this.slowThresholds = Thresholds.slowStandard,
     this.escalating = true,
     this.randomAlarm = false,
     this.debugMode = false,
@@ -336,6 +356,7 @@ class AppConfig {
     language.value = await loadLanguage().catchError((_) => Lang.en);
     final escalating = await loadEscalating().catchError((_) => true);
     var thresholds = await loadThresholds().catchError((_) => Thresholds.standard);
+    final slowThresholds = await loadSlowThresholds().catchError((_) => Thresholds.slowStandard);
     final (mountain, mountains, easy, tapsOnly) = await loadDebugRecording().catchError(
       (_) => (defaultMountain, const [defaultMountain], false, false),
     );
@@ -350,6 +371,7 @@ class AppConfig {
       recinto: recinto,
       escalating: escalating,
       thresholds: thresholds,
+      slowThresholds: slowThresholds,
     );
     if (defaultTargetPlatform != TargetPlatform.android) return fallback;
     try {
@@ -403,6 +425,7 @@ class AppConfig {
         ruta41: ruta41,
         recinto: recinto,
         thresholds: thresholds,
+        slowThresholds: slowThresholds,
         escalating: escalating,
         randomAlarm: random,
         debugMode: debug,

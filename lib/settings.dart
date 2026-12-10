@@ -246,7 +246,7 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             Icons.notifications_active_outlined,
             tr('Alarms', 'Alarmas'),
             '${c.escalating ? tr('Escalating', 'Progresiva') : tr('Normal', 'Normal')} · ${c.thresholds.description} · '
-            '${tr('voice at 50% over', 'voz al 50% sobre el límite')}',
+            '20/30: ${c.slowThresholds.label}',
             onTap: () => _open(const _AlarmsPage()),
           ),
           _MenuTile(
@@ -349,19 +349,6 @@ class _AlarmsPage extends StatefulWidget {
 }
 
 class _AlarmsPageState extends State<_AlarmsPage> with WidgetsBindingObserver, _Live {
-  final _player = AudioPlayer();
-
-  @override
-  void dispose() {
-    _player.dispose();
-    super.dispose();
-  }
-
-  Future<void> _playVoice() async {
-    await _player.stop();
-    await _player.play(AssetSource(voiceAlarmSounds[Random().nextInt(voiceAlarmSounds.length)]));
-  }
-
   Future<void> _set(Future<void> Function() save) async {
     await save();
     _reloadService();
@@ -371,7 +358,7 @@ class _AlarmsPageState extends State<_AlarmsPage> with WidgetsBindingObserver, _
   @override
   Widget build(BuildContext context) {
     final c = _config;
-    final secret = Thresholds.secretChoices.contains(c.thresholds);
+    final secret = !Thresholds.choices.contains(c.thresholds);
     return Scaffold(
       appBar: AppBar(title: Text(tr('Alarms', 'Alarmas'))),
       body: ListView(
@@ -429,29 +416,28 @@ class _AlarmsPageState extends State<_AlarmsPage> with WidgetsBindingObserver, _
               ],
             ),
           ),
-          _Header(tr('Voice alarm', 'Alarma de voz')),
-          // Always on: shown switched on, and tapping it changes nothing.
-          SwitchListTile(
-            title: Text(tr('50% over the limit', '50% sobre el límite')),
-            subtitle: Text(
-              tr(
-                'Always on (cannot be turned off). Plays one of the voice recordings at random.',
-                'Siempre activa (no se puede apagar). Toca una de las grabaciones de voz al azar.',
-              ),
+          _Header(
+            tr(
+              'In 20 and 30 km/h zones (yellow / red, over the limit)',
+              'En zonas de 20 y 30 km/h (amarilla / roja, sobre el límite)',
             ),
-            value: true,
-            onChanged: (_) {},
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: OutlinedButton.icon(
-                icon: const Icon(Icons.play_arrow),
-                label: Text(tr('Play a voice alarm', 'Escuchar una alarma de voz')),
-                onPressed: _playVoice,
-              ),
+          RadioGroup<Thresholds>(
+            groupValue: c.slowThresholds,
+            onChanged: (t) => _set(() => saveSlowThresholds(t!)),
+            child: Column(
+              children: [
+                for (final t in Thresholds.slowChoices)
+                  RadioListTile(
+                    value: t,
+                    title: Text('${t.label}${t == Thresholds.slowStandard ? tr(' (default)', ' (por defecto)') : ''}'),
+                  ),
+              ],
             ),
+          ),
+          _Text(
+            tr('No voice alarm in 20 and 30 km/h zones.', 'Sin alarma de voz en zonas de 20 y 30 km/h.'),
+            small: true,
           ),
           const Divider(),
           ListTile(
@@ -478,6 +464,19 @@ class _SecretPage extends StatefulWidget {
 }
 
 class _SecretPageState extends State<_SecretPage> with WidgetsBindingObserver, _Live {
+  final _player = AudioPlayer();
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  Future<void> _playVoice() async {
+    await _player.stop();
+    await _player.play(AssetSource(voiceAlarmSounds[Random().nextInt(voiceAlarmSounds.length)]));
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: Text(tr('Secret', 'Secreto'))),
@@ -519,6 +518,41 @@ class _SecretPageState extends State<_SecretPage> with WidgetsBindingObserver, _
             'Elegir una de las opciones normales en Alarmas desactiva estas.',
           ),
           small: true,
+        ),
+        _Header(tr('Your own levels', 'Tus propios niveles')),
+        _CustomThresholds(
+          current: _config.thresholds,
+          onSave: (t) async {
+            await saveThresholds(t);
+            _reloadService();
+            await _refresh();
+          },
+        ),
+        _Header(tr('Voice alarm', 'Alarma de voz')),
+        // Always on: shown switched on, and tapping it changes nothing.
+        SwitchListTile(
+          title: Text(tr('50% over the limit', '50% sobre el límite')),
+          subtitle: Text(
+            tr(
+              'Always on (cannot be turned off), except in 20 and 30 km/h zones. Plays one of the voice '
+                  'recordings at random.',
+              'Siempre activa (no se puede apagar), salvo en zonas de 20 y 30 km/h. Toca una de las grabaciones '
+                  'de voz al azar.',
+            ),
+          ),
+          value: true,
+          onChanged: (_) {},
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.play_arrow),
+              label: Text(tr('Play a voice alarm', 'Escuchar una alarma de voz')),
+              onPressed: _playVoice,
+            ),
+          ),
         ),
       ],
     ),
@@ -1103,3 +1137,88 @@ void _showReadMe(BuildContext context) => showDialog<void>(
     ),
   ),
 );
+
+/// Secret page: type the yellow and red levels (0-99), in km/h or %.
+class _CustomThresholds extends StatefulWidget {
+  final Thresholds current;
+  final Future<void> Function(Thresholds) onSave;
+
+  const _CustomThresholds({required this.current, required this.onSave});
+
+  @override
+  State<_CustomThresholds> createState() => _CustomThresholdsState();
+}
+
+class _CustomThresholdsState extends State<_CustomThresholds> {
+  late final _warn = TextEditingController(text: '${widget.current.warn}');
+  late final _danger = TextEditingController(text: '${widget.current.danger}');
+  late bool _percent = widget.current.percent;
+
+  @override
+  void dispose() {
+    _warn.dispose();
+    _danger.dispose();
+    super.dispose();
+  }
+
+  Widget _box(TextEditingController c, String label) => Expanded(
+    child: TextField(
+      controller: c,
+      keyboardType: TextInputType.number,
+      inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(2)],
+      decoration: InputDecoration(labelText: label, border: const OutlineInputBorder()),
+    ),
+  );
+
+  Future<void> _save() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final w = int.tryParse(_warn.text), d = int.tryParse(_danger.text);
+    if (w == null || d == null || d <= w) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(tr('Red must be higher than yellow (0-99).', 'La roja debe ser mayor que la amarilla (0-99).')),
+        ),
+      );
+      return;
+    }
+    final t = Thresholds(w, d, percent: _percent);
+    await widget.onSave(t);
+    messenger.showSnackBar(SnackBar(content: Text('${tr('In use', 'En uso')}: ${t.label}')));
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            _box(_warn, tr('Yellow', 'Amarilla')),
+            const SizedBox(width: 12),
+            _box(_danger, tr('Red', 'Roja')),
+          ],
+        ),
+        const SizedBox(height: 12),
+        SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(value: false, label: Text('km/h')),
+            ButtonSegment(value: true, label: Text('%')),
+          ],
+          selected: {_percent},
+          onSelectionChanged: (v) => setState(() => _percent = v.first),
+        ),
+        const SizedBox(height: 12),
+        FilledButton.tonal(onPressed: _save, child: Text(tr('Use these', 'Usar estos'))),
+        const SizedBox(height: 4),
+        Text(
+          tr(
+            'Over the limit: e.g. 20 and 40 with % gives yellow at 20% over and red at 40% over.',
+            'Sobre el límite: p. ej. 20 y 40 con % da amarilla al 20% y roja al 40% sobre el límite.',
+          ),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    ),
+  );
+}
