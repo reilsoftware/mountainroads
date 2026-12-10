@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -6,8 +7,10 @@ import 'package:geolocator/geolocator.dart';
 
 import 'beeper.dart';
 import 'config.dart';
-import 'road.dart';
 import 'lang.dart';
+import 'mountain_map.dart';
+import 'recorder.dart';
+import 'road.dart';
 
 /// Further than this from the mountain roads, location is checked rarely and
 /// coarsely to save battery.
@@ -44,6 +47,8 @@ class TrackerState {
   final String? error;
   final double? lat, lon; // last fix, for recording signs in debug mode
   final bool recinto; // nearest of our roads is the AURA recinto in La Serena
+  final bool recording; // debug mode: writing NAME.txt
+  final int recRows; // rows written this run
 
   const TrackerState({
     this.speedKmh,
@@ -56,6 +61,8 @@ class TrackerState {
     this.lat,
     this.lon,
     this.recinto = false,
+    this.recording = false,
+    this.recRows = 0,
   });
 
   bool get hasFix => distanceM != null;
@@ -71,6 +78,8 @@ class TrackerState {
     'lat': lat,
     'lon': lon,
     'recinto': recinto,
+    'recording': recording,
+    'recRows': recRows,
   };
 
   factory TrackerState.fromMap(Map<String, dynamic> m) => TrackerState(
@@ -84,6 +93,8 @@ class TrackerState {
     lat: (m['lat'] as num?)?.toDouble(),
     lon: (m['lon'] as num?)?.toDouble(),
     recinto: m['recinto'] == true,
+    recording: m['recording'] == true,
+    recRows: (m['recRows'] as int?) ?? 0,
   );
 
   /// One line for the Android notification (no speed, so it changes rarely).
@@ -128,9 +139,66 @@ class Tracker {
   bool _forceLocationManager = false; // set if the fused provider refuses
   bool _visible = false; // app on screen: always full GPS so speed shows
   Position? _lastPos; // for speed when the fix has none
+  Fix? _lastFix; // debug mode: last fix, for taps and Stop
+  double? _lastAppLimit; // the app's limit at the last fix (null off its roads)
   TrackerState state = const TrackerState();
+  late final Recorder _recorder = Recorder(write: _writeRow, onStopped: () => makeMap());
+  String? _recMountain;
+  bool? _recEasy;
 
   Tracker(this.onState);
+
+  void _writeRow(String line) {
+    try {
+      appendRecording(config.mountain, line);
+    } on FileSystemException {
+      // No SD card access: nothing can be saved (Debug mode says so).
+    }
+  }
+
+  /// Debug mode: a tapped speed sign, written to NAME.txt with this fix.
+  /// On the AURA roads (NOIRLab) it also changes the limit at once.
+  void sign(int limit, {required bool down}) {
+    final f = _lastFix;
+    if (f == null) return;
+    _recorder.sign(f, limit.toDouble(), down: down, appLimit: _lastAppLimit);
+    if (config.mountain == defaultMountain) _road?.applySigns([Sign(limit.toDouble(), down, f.lat, f.lon)]);
+    _emit(_withRecording(state));
+  }
+
+  void startRecording() {
+    _recorder.start(_lastFix, appLimit: _lastAppLimit);
+    _emit(_withRecording(state));
+  }
+
+  void stopRecording() {
+    _recorder.stop(_lastFix, appLimit: _lastAppLimit);
+    _emit(_withRecording(state));
+  }
+
+  /// Builds NAME.png from NAME.txt (also after every stop).
+  Future<String?> makeMap() async {
+    try {
+      return await buildMountainMap(config.mountain);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  TrackerState _withRecording(TrackerState s) => TrackerState(
+    speedKmh: s.speedKmh,
+    distanceM: s.distanceM,
+    limitKmh: s.limitKmh,
+    onRoad: s.onRoad,
+    status: s.status,
+    sleeping: s.sleeping,
+    error: s.error,
+    lat: s.lat,
+    lon: s.lon,
+    recinto: s.recinto,
+    recording: _recorder.recording,
+    recRows: _recorder.rows,
+  );
 
   Future<void> start() async {
     try {
@@ -145,6 +213,15 @@ class Tracker {
   /// Re-read /sdcard/MountainRoads and the Settings toggles.
   Future<void> reload() async {
     config = await AppConfig.load();
+    // Another mountain or mode: close the run and start fresh.
+    if (_recMountain != null && (_recMountain != config.mountain || _recEasy != config.easyMode)) {
+      _recorder.stop(_lastFix, appLimit: _lastAppLimit);
+      _recorder.reset();
+    }
+    if (!config.debugMode && _recorder.recording) _recorder.stop(_lastFix, appLimit: _lastAppLimit);
+    _recMountain = config.mountain;
+    _recEasy = config.easyMode;
+    _recorder.easy = config.easyMode;
     _road = Road.fromJson(await rootBundle.loadString('assets/road.json'), optional: {if (config.ruta41) 'ruta41'})
       ..applySigns(config.signs);
     await _beeper.init(lowPath: config.lowSoundPath, loudPath: config.loudSoundPath, randomAlarm: config.randomAlarm);
@@ -280,7 +357,13 @@ class Tracker {
       level: speed != null ? config.thresholds.warnLevel(speed, match.limitKmh) : 0,
       escalating: config.escalating,
     );
-    final sleep = match.distanceM > sleepDistanceM && !_visible;
+    if (config.debugMode && speed != null) {
+      _lastAppLimit = match.onRoad ? match.limitKmh : null;
+      _lastFix = Fix(DateTime.now(), p.latitude, p.longitude, p.altitude, p.heading, speed);
+      _recorder.onFix(_lastFix!, appLimit: _lastAppLimit);
+    }
+    // Debug mode always keeps full GPS: a new mountain is far from our roads.
+    final sleep = match.distanceM > sleepDistanceM && !_visible && !config.debugMode;
     if (sleep != _sleeping) {
       _sleeping = sleep;
       Future(() => _listen(sleeping: sleep));
@@ -296,6 +379,8 @@ class Tracker {
         lat: p.latitude,
         lon: p.longitude,
         recinto: match.inRecinto,
+        recording: _recorder.recording,
+        recRows: _recorder.rows,
       ),
     );
   }

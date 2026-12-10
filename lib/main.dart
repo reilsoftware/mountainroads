@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +8,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'config.dart';
 import 'patterns.dart';
+import 'recorder.dart';
 import 'road.dart';
 import 'service.dart';
 import 'settings.dart';
@@ -149,16 +149,15 @@ class _SpeedScreenState extends State<SpeedScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Debug mode: save a sign at the current position and use it at once.
-  Future<void> _recordSign(int limit) async {
+  /// Debug mode: record a sign at the current position in NAME.txt (on the
+  /// AURA roads its limit is used at once).
+  void _recordSign(int limit) {
     final s = _state, messenger = ScaffoldMessenger.of(context);
     void say(String text) => messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 2)));
     if (s.lat == null || s.lon == null) return say(tr('No GPS position yet', 'Todavía no hay posición GPS'));
-    try {
-      recordSign(limit, down: _signDown, lat: s.lat!, lon: s.lon!);
-    } on FileSystemException {
+    if (!_config.folderAvailable) {
       return say(
         tr(
           'Could not save: allow SD card access in Settings',
@@ -166,15 +165,19 @@ class _SpeedScreenState extends State<SpeedScreen> with WidgetsBindingObserver {
         ),
       );
     }
-    say(
-      '${tr('Saved', 'Guardado')} ${limit}_${_signDown ? 'down' : 'up'}.txt  ${s.lat!.toStringAsFixed(5)}, ${s.lon!.toStringAsFixed(5)}',
-    );
-    final config = await AppConfig.load();
-    if (mounted) setState(() => _config = config);
     if (_isAndroid) {
-      FlutterBackgroundService().invoke('reload');
+      FlutterBackgroundService().invoke('sign', {'limit': limit, 'down': _signDown});
     } else {
-      await _localTracker?.reload();
+      _localTracker?.sign(limit, down: _signDown);
+    }
+    say('$limit ${_signDown ? '↓' : '↑'} → ${mountainFileName(_config.mountain)}.txt');
+  }
+
+  void _setRecording(bool on) {
+    if (_isAndroid) {
+      FlutterBackgroundService().invoke(on ? 'recStart' : 'recStop');
+    } else {
+      on ? _localTracker?.startRecording() : _localTracker?.stopRecording();
     }
   }
 
@@ -197,6 +200,9 @@ class _SpeedScreenState extends State<SpeedScreen> with WidgetsBindingObserver {
             down: _signDown,
             onDirection: (down) => setState(() => _signDown = down),
             onSign: _recordSign,
+            status: _recordingStatus(s),
+            recording: s.recording,
+            onRecording: _setRecording,
           )
         : _Panel(
             title: tr('Speed Limit', 'Límite de velocidad'),
@@ -292,11 +298,23 @@ class _SpeedScreenState extends State<SpeedScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// "● REC noirlab2 · Easy · 123 rows" for the debug pad.
+  String _recordingStatus(TrackerState s) {
+    final name = mountainFileName(_config.mountain);
+    final mode = _config.easyMode ? tr('Easy', 'Fácil') : tr('Normal', 'Normal');
+    if (s.recording) return '● REC $name · $mode · ${s.recRows}';
+    if (_config.easyMode) return '$name · $mode · ${tr('starts when moving', 'parte al moverte')}';
+    return '$name · $mode · ${tr('starts at the first sign', 'parte con la primera señal')}';
+  }
+
   Widget _statusLine(TrackerState s) {
     const style = TextStyle(fontSize: 22, color: Colors.white);
     if (s.error != null) return Text(s.error!, textAlign: TextAlign.center, style: style);
     if (!s.hasFix) {
-      return Text(tr('Waiting for GPS…', 'Esperando GPS…'), style: const TextStyle(fontSize: 22, color: Colors.white70));
+      return Text(
+        tr('Waiting for GPS…', 'Esperando GPS…'),
+        style: const TextStyle(fontSize: 22, color: Colors.white70),
+      );
     }
     if (s.onRoad) return const SizedBox.shrink();
     return Column(
@@ -313,7 +331,19 @@ class _SignPad extends StatelessWidget {
   final ValueChanged<bool> onDirection;
   final ValueChanged<int> onSign;
 
-  const _SignPad({required this.limit, required this.down, required this.onDirection, required this.onSign});
+  final String status;
+  final bool recording;
+  final ValueChanged<bool> onRecording;
+
+  const _SignPad({
+    required this.limit,
+    required this.down,
+    required this.onDirection,
+    required this.onSign,
+    required this.status,
+    required this.recording,
+    required this.onRecording,
+  });
 
   static const _limits = [20, 30, 40, 50, 60, 70, 80, 90, 100];
 
@@ -352,6 +382,27 @@ class _SignPad extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Column(
     children: [
+      // Recording: what, where to, and Start / Stop.
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                status,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 16, color: recording ? Colors.redAccent : Colors.white70),
+              ),
+            ),
+            FilledButton.tonalIcon(
+              onPressed: () => onRecording(!recording),
+              icon: Icon(recording ? Icons.stop : Icons.fiber_manual_record),
+              label: Text(recording ? tr('Stop', 'Detener') : tr('Start', 'Iniciar')),
+            ),
+          ],
+        ),
+      ),
       Expanded(
         child: Row(
           children: [

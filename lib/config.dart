@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'lang.dart';
+import 'recorder.dart';
 import 'road.dart';
 
 /// User-editable settings folder on Android (needs "All files access").
@@ -50,14 +51,28 @@ Future<bool> loadDebugMode() async {
 
 Future<void> saveDebugMode(bool on) async => (await SharedPreferences.getInstance()).setBool(_debugModeKey, on);
 
-final _signFile = RegExp(r'^(\d{2,3})_(up|down)\.txt$', caseSensitive: false);
+/// Debug mode: the mountain being recorded (NAME.txt), the known mountains,
+/// and easy mode (speed rounded to 10 km/h taken as the limit).
+const _mountainKey = 'debugMountain', _mountainsKey = 'debugMountains', _easyKey = 'debugEasy';
 
-/// Debug mode: add a sign at [lat],[lon] to e.g. 60_up.txt (one
-/// "lat,lon" line per sign).
-void recordSign(int limitKmh, {required bool down, required double lat, required double lon}) {
-  File('$configDir/${limitKmh}_${down ? 'down' : 'up'}.txt')
-      .writeAsStringSync('${lat.toStringAsFixed(7)},${lon.toStringAsFixed(7)}\n', mode: FileMode.append, flush: true);
+Future<(String, List<String>, bool)> loadDebugRecording() async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
+  final list = prefs.getStringList(_mountainsKey) ?? const [defaultMountain];
+  final current = prefs.getString(_mountainKey) ?? defaultMountain;
+  return (current, list.contains(current) ? list : [...list, current], prefs.getBool(_easyKey) ?? false);
 }
+
+Future<void> saveMountain(String name) async {
+  final prefs = await SharedPreferences.getInstance();
+  final list = prefs.getStringList(_mountainsKey) ?? [defaultMountain];
+  if (!list.contains(name)) await prefs.setStringList(_mountainsKey, [...list, name]);
+  await prefs.setString(_mountainKey, name);
+}
+
+Future<void> saveEasyMode(bool on) async => (await SharedPreferences.getInstance()).setBool(_easyKey, on);
+
+final _signFile = RegExp(r'^(\d{2,3})_(up|down)\.txt$', caseSensitive: false);
 
 /// Signs from 60_up.txt, 40_down.txt, ...: each line "lat,lon".
 List<Sign> parseSigns(String fileName, String contents) {
@@ -114,7 +129,8 @@ Future<Thresholds> loadThresholds() async {
   return Thresholds.fromKey(prefs.getString(_thresholdsKey) ?? '') ?? Thresholds.standard;
 }
 
-Future<void> saveThresholds(Thresholds t) async => (await SharedPreferences.getInstance()).setString(_thresholdsKey, t.key);
+Future<void> saveThresholds(Thresholds t) async =>
+    (await SharedPreferences.getInstance()).setString(_thresholdsKey, t.key);
 
 /// The ReadMe shown in Settings and written to the folder. Settings always
 /// shows this built-in copy, never the file on the SD card.
@@ -151,12 +167,14 @@ ColorBlind.txt   If this file exists, its first line sets the three screen
         For example: $colorBlindDefaults
         An empty file is filled with colour-blind-friendly defaults.
 
-60_up.txt, 40_down.txt, ...   Speed signs, one "lat,lon" line each, as
-        recorded in debug mode (Settings). From a sign on, going up (or
-        down) the mountain, its limit replaces the built-in one until the
-        next zone change or sign. Limits are the same going up and down:
-        that stretch has the sign's limit both ways. Edit or delete them
-        to fix mistakes.
+NOIRLab.txt, Paranal.txt, ...   Debug mode recordings (Settings -> Debug
+        mode), one file per mountain. CSV rows: time, lat, lon, elevation
+        (m), heading (deg), speed, recorded limit, the app's limit, event
+        (track every 50 m or 3.6 s, sign_up / sign_down for a tapped sign,
+        start, stop). Signs tapped in NOIRLab.txt replace the built-in
+        limit on the AURA roads from that sign on, the same both ways.
+        NAME.png is the map built from NAME.txt when recording stops.
+        Older 60_up.txt / 40_down.txt sign files are still read.
 
 Settings -> Alarms (kept in the app, not in this folder):
         Escalating (default) or normal alarm. Escalating: between the
@@ -216,12 +234,15 @@ ColorBlind.txt   Si existe, su primera línea fija los tres colores de la
         Por ejemplo: $colorBlindDefaults
         Un archivo vacío se llena con colores aptos para daltónicos.
 
-60_up.txt, 40_down.txt, ...   Señales de velocidad, una línea "lat,lon"
-        cada una, grabadas en modo depuración (Ajustes). Desde una señal,
-        subiendo (o bajando) el cerro, su límite reemplaza al de la app
-        hasta el siguiente cambio de zona o señal. Los límites son iguales
-        subiendo y bajando: ese tramo tiene el límite de la señal en ambos
-        sentidos. Edítalos o bórralos para corregir errores.
+NOIRLab.txt, Paranal.txt, ...   Grabaciones del modo depuración (Ajustes ->
+        Modo depuración), un archivo por cerro. Filas CSV: hora, lat, lon,
+        altura (m), rumbo (grados), velocidad, límite grabado, límite de la
+        app, evento (track cada 50 m o 3,6 s, sign_up / sign_down por señal
+        tocada, start, stop). Las señales tocadas en NOIRLab.txt reemplazan
+        el límite de la app en los caminos AURA desde esa señal, igual en
+        ambos sentidos. NAME.png es el mapa armado desde NAME.txt al
+        detener la grabación. Se siguen leyendo los archivos antiguos
+        60_up.txt / 40_down.txt.
 
 Ajustes -> Alarmas (guardado en la app, no en esta carpeta):
         Alarma progresiva (por defecto) o normal. Progresiva: entre los
@@ -263,6 +284,9 @@ class AppConfig {
   final bool escalating; // Settings -> Alarms: escalating (default) or normal
   final bool randomAlarm;
   final bool debugMode;
+  final String mountain; // debug mode: recording to NAME.txt
+  final List<String> mountains;
+  final bool easyMode;
   final List<Sign> signs;
 
   /// Normal, warn and danger colours from ColorBlind.txt, if present.
@@ -279,6 +303,9 @@ class AppConfig {
     this.escalating = true,
     this.randomAlarm = false,
     this.debugMode = false,
+    this.mountain = defaultMountain,
+    this.mountains = const [defaultMountain],
+    this.easyMode = false,
     this.signs = const [],
     this.colors,
     this.folderAvailable = false,
@@ -294,7 +321,13 @@ class AppConfig {
     language.value = await loadLanguage().catchError((_) => Lang.en);
     final escalating = await loadEscalating().catchError((_) => true);
     var thresholds = await loadThresholds().catchError((_) => Thresholds.standard);
+    final (mountain, mountains, easy) = await loadDebugRecording().catchError(
+      (_) => (defaultMountain, const [defaultMountain], false),
+    );
     final fallback = AppConfig(
+      mountain: mountain,
+      mountains: mountains,
+      easyMode: easy,
       randomAlarm: random,
       debugMode: debug,
       ruta41: ruta41,
@@ -357,6 +390,9 @@ class AppConfig {
         escalating: escalating,
         randomAlarm: random,
         debugMode: debug,
+        mountain: mountain,
+        mountains: mountains,
+        easyMode: easy,
         signs: _readSigns(),
         colors: _readColors(),
         folderAvailable: true,
@@ -366,10 +402,18 @@ class AppConfig {
     }
   }
 
-  static List<Sign> _readSigns() => [
-    for (final f in Directory(configDir).listSync().whereType<File>())
-      if (_signFile.hasMatch(f.uri.pathSegments.last)) ...parseSigns(f.uri.pathSegments.last, f.readAsStringSync()),
-  ];
+  /// Signs from the older 60_up.txt-style files, and the signs tapped into
+  /// NOIRLab.txt (the AURA roads; other mountains have no built-in road).
+  static List<Sign> _readSigns() {
+    final noirlab = File(mountainPath(defaultMountain));
+    return [
+      for (final f in Directory(configDir).listSync().whereType<File>())
+        if (_signFile.hasMatch(f.uri.pathSegments.last)) ...parseSigns(f.uri.pathSegments.last, f.readAsStringSync()),
+      if (noirlab.existsSync())
+        for (final r in parseRecording(noirlab.readAsStringSync()))
+          if (r.isSign && r.limit != null) Sign(r.limit!, r.event == 'sign_down', r.lat, r.lon),
+    ];
+  }
 
   static bool _exists(String name) => File('$configDir/$name').existsSync();
 

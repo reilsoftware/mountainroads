@@ -26,7 +26,8 @@ With SD card access allowed, the app creates `/sdcard/MountainRoads` with a
 |---|---|
 | `1.mp3` / `2.mp3` | Yellow and red alarm sounds; replace with your own (`.wav`, `.m4a`, `.ogg` also work). Written with the built-in beeps if missing. |
 | `0SecondsWarning.txt` | Beep immediately. Rename to `10SecondsWarning.txt` / `20SecondsWarning.txt` to beep only after 10 / 20 s over the limit (the screen still changes at once). When the limit goes down there are always 5 s to slow down first, then this delay on top. |
-| `60_up.txt`, `40_down.txt`, … | Speed signs recorded in debug mode, one `lat,lon` line each. From a sign on, in its direction (up or down the mountain), its limit replaces the built-in one until the next zone change or sign; that stretch then has the same limit going up and down. |
+| `NOIRLab.txt`, `noirlab2.txt`, … | Debug mode recordings, one file per mountain. CSV rows: `time,lat,lon,elevation_m,heading_deg,speed_kmh,limit_kmh,app_limit_kmh,event` (a `track` row every 50 m or 3.6 s, `sign_up` / `sign_down` for a tapped sign, `start`, `stop`). Signs tapped in `NOIRLab.txt` replace the built-in limit on the AURA roads from that sign on, the same both ways. Older `60_up.txt` / `40_down.txt` files are still read. |
+| `NOIRLab.png`, … | Map built from `NAME.txt` (track coloured by limit, signs, scale) when recording stops, or with Debug mode → Build map now. |
 | `SpeedZones.png`, `SpeedZones_Ruta41.png`, `SpeedZones_Recinto.png` | The three speed-limit maps (rewritten by the app at each start). |
 | `ColorBlind.txt` | First line `color1,color2,color3` (hex) replaces green / yellow / red. An empty file gets the Okabe–Ito colour-blind-safe set `#0072B2,#F0E442,#D55E00`. |
 
@@ -34,7 +35,7 @@ Settings has five sub-menus: **Permissions**, **Alarms** (escalating, the defaul
 
 **Random sounds** (Settings → Toggles, off by default, stored in the app): each alarm then picks a sound at random: yellow from the beep (or `1.mp3`), `mein-leben` and `fallout-sirene`; red from the loud beep (or `2.mp3`), `r2d2_scream_converted`, `red-siren-alert` and `firebat-slow-down` (all in `assets/sounds/random/`). Alarm 1 peaks at 60% of full scale.
 
-**Debug mode** (Settings → Debug mode, off by default) replaces the speed limit panel with a 3×4 grid: the current limit, ↑ / ↓ for the driving direction (↑ when debug mode is switched on), and buttons 20–100. Tapping a number appends the current position to e.g. `60_up.txt`, which is used at once. Limits are the same going up and down, so signs tapped on the way up also count on the way down.
+**Debug mode** (Settings → Debug mode, off by default) replaces the speed limit panel with a Start/Stop recording bar and a 3×4 grid: the current limit, ↑ / ↓ for the driving direction, and buttons 20–100. The Debug mode page picks the mountain (NOIRLab, the default, or **Add new mountain**: Los Condes, Paranal, …) and the mode. **Normal** (default) assumes you are driving up and starts recording at the first tapped sign; rows carry the last tapped limit. **Easy** starts once you are moving and takes your speed, rounded to 10 km/h, as the limit. Everything goes in `NAME.txt`; recording stops with Stop or after 15 minutes standing still, and `NAME.png` is then built from the file. GPS stays at full rate while debug mode is on.
 
 ## Privacy
 

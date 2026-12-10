@@ -44,6 +44,14 @@ void onServiceStart(ServiceInstance service) async {
   });
   service.on('getState').listen((_) => service.invoke('state', tracker.state.toMap()));
   service.on('testSound').listen((_) => tracker.testSound());
+  // Debug mode recording (NAME.txt).
+  service.on('sign').listen((m) {
+    if (m == null) return;
+    tracker.sign(m['limit'] as int, down: m['down'] == true);
+  });
+  service.on('recStart').listen((_) => tracker.startRecording());
+  service.on('recStop').listen((_) => tracker.stopRecording());
+  service.on('makeMap').listen((_) async => service.invoke('mapMade', {'path': await tracker.makeMap()}));
   // The app's screen is showing: keep full GPS so speed always shows.
   service.on('visible').listen((m) => tracker.setVisible(m?['on'] == true));
   // Settings changed (e.g. storage access granted or files edited).

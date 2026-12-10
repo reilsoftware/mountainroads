@@ -10,6 +10,8 @@ import 'package:permission_handler/permission_handler.dart';
 
 import 'config.dart';
 import 'lang.dart';
+import 'mountain_map.dart';
+import 'recorder.dart';
 import 'road.dart';
 
 bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
@@ -641,25 +643,144 @@ class _DebugPageState extends State<_DebugPage> with WidgetsBindingObserver, _Li
               await _refresh();
             },
           ),
+          _Header(tr('Mountain', 'Cerro')),
+          _Text(
+            tr(
+              'Everything recorded goes into one file in $configDir named after the mountain, '
+                  'e.g. ${mountainFileName(c.mountain)}.txt: time, latitude, longitude, elevation, heading, speed, '
+                  'the recorded limit and the app\'s limit. A row every 50 m (or every 3.6 s), plus one per tapped sign.',
+              'Todo lo grabado va a un archivo en $configDir con el nombre del cerro, '
+                  'p. ej. ${mountainFileName(c.mountain)}.txt: hora, latitud, longitud, altura, rumbo, velocidad, '
+                  'el límite grabado y el límite de la app. Una fila cada 50 m (o cada 3,6 s), más una por cada señal tocada.',
+            ),
+            small: true,
+          ),
+          RadioGroup<String>(
+            groupValue: c.mountain,
+            onChanged: (m) async {
+              await saveMountain(m!);
+              _reloadService();
+              await _refresh();
+            },
+            child: Column(
+              children: [
+                for (final m in c.mountains)
+                  RadioListTile(
+                    value: m,
+                    title: Text(
+                      '$m${m == defaultMountain ? tr(' (default, the AURA roads)', ' (por defecto, caminos AURA)') : ''}',
+                    ),
+                    subtitle: Text('${mountainFileName(m)}.txt'),
+                  ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.add),
+                label: Text(tr('Add new mountain', 'Agregar cerro nuevo')),
+                onPressed: () async {
+                  final name = await _askMountainName(context);
+                  if (name == null) return;
+                  await saveMountain(name);
+                  _reloadService();
+                  await _refresh();
+                },
+              ),
+            ),
+          ),
+          _Header(tr('Mode', 'Modo')),
+          RadioGroup<bool>(
+            groupValue: c.easyMode,
+            onChanged: (easy) async {
+              await saveEasyMode(easy!);
+              _reloadService();
+              await _refresh();
+            },
+            child: Column(
+              children: [
+                RadioListTile(
+                  value: false,
+                  title: Text(tr('Normal (default)', 'Normal (por defecto)')),
+                  subtitle: Text(
+                    tr(
+                      'Assumes you are driving up. Recording starts at the first speed sign you tap; each row '
+                          'carries the last tapped limit.',
+                      'Supone que vas subiendo. La grabación parte con la primera señal que toques; cada fila '
+                          'lleva el último límite tocado.',
+                    ),
+                  ),
+                ),
+                RadioListTile(
+                  value: true,
+                  title: Text(tr('Easy', 'Fácil')),
+                  subtitle: Text(
+                    tr(
+                      'No tapping needed: recording starts once you move, and your speed rounded to 10 km/h is '
+                          'taken as the limit (assumes you obey it).',
+                      'Sin tocar nada: la grabación parte al moverte, y tu velocidad redondeada a 10 km/h se toma '
+                          'como el límite (supone que lo respetas).',
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          _Text(
+            tr(
+              'Recording stops with Stop on the main screen, or after 15 minutes standing still; the map '
+                  '${mountainFileName(c.mountain)}.png is then built in the same folder from the data file.',
+              'La grabación se detiene con Detener en la pantalla principal, o tras 15 minutos detenido; '
+                  'ahí se arma el mapa ${mountainFileName(c.mountain)}.png en la misma carpeta, a partir del archivo.',
+            ),
+            small: true,
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.tonalIcon(
+                icon: const Icon(Icons.map_outlined),
+                label: Text(tr('Build map now', 'Armar mapa ahora')),
+                onPressed: () async {
+                  final messenger = ScaffoldMessenger.of(context);
+                  String? path;
+                  try {
+                    path = await buildMountainMap(c.mountain);
+                  } catch (_) {}
+                  messenger.showSnackBar(
+                    SnackBar(
+                      content: Text(
+                        path ??
+                            tr(
+                              'Not enough data yet (or no SD card access).',
+                              'Aún no hay datos suficientes (o falta acceso a la tarjeta SD).',
+                            ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
           _Header(tr('How it works', 'Cómo funciona')),
           _Text(
             tr(
               'The speed limit panel on the main screen becomes a grid of buttons:\n'
-                  '• top row: the current limit, then ↑ (driving up the mountain, the default) and ↓ (down).\n'
+                  '• top bar: the mountain, mode and rows recorded, with Start / Stop.\n'
+                  '• then the current limit, ↑ (driving up, the default) and ↓ (down).\n'
                   '• 20 to 100: tap the number on a speed sign as you pass it.\n\n'
-                  'Each tap adds the current GPS position to a file in $configDir, for example '
-                  '60_up.txt or 40_down.txt (one "lat,lon" line per sign). From each sign on, in its direction, '
-                  'its limit replaces the built-in one until the next zone change or sign, and that stretch then '
-                  'has the same limit going up and down. These files stay on '
-                  'the SD card only; edit or delete them there to fix mistakes.',
+                  'On $defaultMountain (the AURA roads) a tapped sign also replaces the built-in limit from there on, '
+                  'the same going up and down. Edit or delete the file on the SD card to fix mistakes.',
               'El panel del límite de velocidad en la pantalla principal se convierte en una grilla de botones:\n'
-                  '• fila de arriba: el límite actual, luego ↑ (subiendo el cerro, por defecto) y ↓ (bajando).\n'
+                  '• barra de arriba: el cerro, el modo y las filas grabadas, con Iniciar / Detener.\n'
+                  '• luego el límite actual, ↑ (subiendo, por defecto) y ↓ (bajando).\n'
                   '• 20 a 100: toca el número de cada señal de velocidad al pasarla.\n\n'
-                  'Cada toque agrega la posición GPS actual a un archivo en $configDir, por ejemplo '
-                  '60_up.txt o 40_down.txt (una línea "lat,lon" por señal). Desde cada señal, en su sentido, '
-                  'su límite reemplaza al de la app hasta el siguiente cambio de zona o señal, y ese tramo queda '
-                  'con el mismo límite subiendo y bajando. Estos archivos quedan solo en la tarjeta SD; '
-                  'edítalos o bórralos ahí para corregir errores.',
+                  'En $defaultMountain (caminos AURA) una señal tocada además reemplaza el límite de la app desde ahí, '
+                  'igual subiendo y bajando. Edita o borra el archivo en la tarjeta SD para corregir errores.',
             ),
           ),
           if (_isAndroid) ...[
@@ -842,6 +963,31 @@ Future<void> _showDebugNotice(BuildContext context, {required bool folderAvailab
     actions: [TextButton(onPressed: () => Navigator.of(context).pop(), child: const Text('OK'))],
   ),
 );
+
+/// "Add new mountain": asks for its name (e.g. Las Campanas, Paranal).
+Future<String?> _askMountainName(BuildContext context) {
+  final ctrl = TextEditingController();
+  return showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(tr('Add new mountain', 'Agregar cerro nuevo')),
+      content: TextField(
+        controller: ctrl,
+        autofocus: true,
+        textCapitalization: TextCapitalization.words,
+        decoration: InputDecoration(hintText: tr('Name, e.g. Paranal', 'Nombre, p. ej. Paranal')),
+        onSubmitted: (v) => Navigator.of(context).pop(v.trim().isEmpty ? null : v.trim()),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.of(context).pop(), child: Text(tr('Cancel', 'Cancelar'))),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(ctrl.text.trim().isEmpty ? null : ctrl.text.trim()),
+          child: Text(tr('Add', 'Agregar')),
+        ),
+      ],
+    ),
+  );
+}
 
 /// Full-screen ReadMe with an X to close. Always the copy built into the app.
 void _showReadMe(BuildContext context) => showDialog<void>(
