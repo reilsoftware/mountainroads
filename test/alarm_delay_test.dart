@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mountain_roads/beeper.dart';
 import 'package:mountain_roads/tracker.dart';
 
 void main() {
@@ -27,5 +28,14 @@ void main() {
   test('going over long after a drop: the warning delay alone', () {
     expect(soundDue(at(60), at(60), at(0), 0), isTrue);
     expect(soundDue(at(69), at(60), at(0), 10), isFalse);
+  });
+
+  test('escalating yellow alarm: 20% every 10 s up to full every 5 s', () {
+    expect(Beeper.escalation(0), (0.2, const Duration(seconds: 10)));
+    final (v, gap) = Beeper.escalation(0.5);
+    expect(v, closeTo(0.6, 1e-9));
+    expect(gap, const Duration(milliseconds: 7500));
+    expect(Beeper.escalation(1), (1.0, const Duration(seconds: 5)));
+    expect(Beeper.escalation(2), (1.0, const Duration(seconds: 5)));
   });
 }

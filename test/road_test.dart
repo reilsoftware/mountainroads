@@ -89,31 +89,54 @@ void main() {
     expect(m.distanceM, inInclusiveRange(9000, 15000));
   });
 
-  test('speed thresholds', () {
+  test('speed thresholds (default 10% / 30%, voice at 50%)', () {
     expect(classify(40, 40), SpeedStatus.ok);
     expect(classify(44, 40), SpeedStatus.ok);
     expect(classify(44.5, 40), SpeedStatus.warn);
-    expect(classify(48, 40), SpeedStatus.warn);
-    expect(classify(48.5, 40), SpeedStatus.danger);
+    expect(classify(52, 40), SpeedStatus.warn);
+    expect(classify(52.5, 40), SpeedStatus.danger);
+    expect(classify(59.5, 40), SpeedStatus.danger);
+    expect(classify(60, 40), SpeedStatus.extreme);
   });
 
-  test('alarm threshold files', () {
-    final p1530 = Thresholds.fromFileName('1530percent.txt')!;
-    expect(classify(45, 40, p1530), SpeedStatus.ok);
-    expect(classify(46.5, 40, p1530), SpeedStatus.warn);
-    expect(classify(52.5, 40, p1530), SpeedStatus.danger);
-    final p0510 = Thresholds.fromFileName('0510percent.txt')!;
-    expect(classify(42.5, 40, p0510), SpeedStatus.warn);
-    expect(classify(44.5, 40, p0510), SpeedStatus.danger);
-    final kmh1020 = Thresholds.fromFileName('1020.txt')!;
-    expect(kmh1020.percent, isFalse);
-    expect(classify(50, 40, kmh1020), SpeedStatus.ok);
-    expect(classify(51, 40, kmh1020), SpeedStatus.warn);
-    expect(classify(61, 40, kmh1020), SpeedStatus.danger);
-    expect(Thresholds.fromFileName('0515.txt')!.danger, 15);
-    expect(Thresholds.fromFileName('1020percent.txt')!.fileName, '1020percent.txt');
+  test('alarm choices', () {
+    const p0015 = Thresholds(0, 15);
+    expect(classify(40, 40, p0015), SpeedStatus.ok);
+    expect(classify(40.5, 40, p0015), SpeedStatus.warn);
+    expect(classify(46.5, 40, p0015), SpeedStatus.danger);
+    const p1020 = Thresholds(10, 20);
+    expect(classify(48, 40, p1020), SpeedStatus.warn);
+    expect(classify(48.5, 40, p1020), SpeedStatus.danger);
+    expect(classify(60, 40, p1020), SpeedStatus.extreme);
+    // Secret: 10 / 20 km/h over, so 30 and 40 in a 20 zone.
+    const kmh = Thresholds(10, 20, percent: false);
+    expect(classify(30, 20, kmh), SpeedStatus.ok);
+    expect(classify(31, 20, kmh), SpeedStatus.warn);
+    expect(classify(39, 20, kmh), SpeedStatus.warn);
+    // The voice never comes before the red level: in a 20 zone both start at 40.
+    expect(kmh.extremeKmh(20), 40);
+    expect(classify(41, 20, kmh), SpeedStatus.extreme);
+    expect(classify(71, 50, kmh), SpeedStatus.danger);
+    expect(classify(76, 50, kmh), SpeedStatus.extreme);
+    expect(Thresholds.secretChoices, contains(const Thresholds(15, 30)));
+  });
+
+  test('escalating level runs 0 to 1 across the yellow range', () {
+    const t = Thresholds.standard; // 10% / 30%: 44 to 52 in a 40 zone
+    expect(t.warnLevel(40, 40), 0);
+    expect(t.warnLevel(44, 40), 0);
+    expect(t.warnLevel(48, 40), closeTo(0.5, 1e-9));
+    expect(t.warnLevel(60, 40), 1);
+  });
+
+  test('alarm level keys (Settings, and old SD files)', () {
+    for (final t in [...Thresholds.choices, ...Thresholds.secretChoices]) {
+      expect(Thresholds.fromKey(t.key), t);
+    }
+    expect(Thresholds.fromKey('1530percent.txt'), const Thresholds(15, 30));
+    expect(Thresholds.fromKey('1020.txt'), const Thresholds(10, 20, percent: false));
     for (final bad in ['2010.txt', '1020percent.mp3', 'ColorBlind.txt', '0000.txt', '102.txt']) {
-      expect(Thresholds.fromFileName(bad), isNull, reason: bad);
+      expect(Thresholds.fromKey(bad), isNull, reason: bad);
     }
   });
 

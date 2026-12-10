@@ -134,7 +134,11 @@ class Tracker {
     config = await AppConfig.load();
     _road = Road.fromJson(await rootBundle.loadString('assets/road.json'), optional: {if (config.ruta41) 'ruta41'})
       ..applySigns(config.signs);
-    await _beeper.init(lowPath: config.lowSoundPath, loudPath: config.loudSoundPath, randomAlarm: config.randomAlarm);
+    await _beeper.init(
+      lowPath: config.lowSoundPath,
+      loudPath: config.loudSoundPath,
+      randomAlarm: config.randomAlarm,
+    );
     _sleeping = null; // re-pick the GPS mode on the next fix
     if (_sub != null) {
       // Google Location Accuracy may have been turned on: try the fused
@@ -262,7 +266,11 @@ class Tracker {
     // "Recinto alarms" off: no sound in the AURA recinto in La Serena.
     final alarmsOn = !match.inRecinto || config.recinto;
     final due = soundDue(now, _overSince, _limitDropAt, config.alarmDelaySeconds);
-    _beeper.update(alarmsOn && due ? status : SpeedStatus.ok);
+    _beeper.update(
+      alarmsOn && due ? status : SpeedStatus.ok,
+      level: speed != null ? config.thresholds.warnLevel(speed, match.limitKmh) : 0,
+      escalating: config.escalating,
+    );
     final sleep = match.distanceM > sleepDistanceM && !_visible;
     if (sleep != _sleeping) {
       _sleeping = sleep;

@@ -1,3 +1,6 @@
+import 'dart:math';
+
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -6,6 +9,7 @@ import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import 'config.dart';
+import 'road.dart';
 
 bool get _isAndroid => defaultTargetPlatform == TargetPlatform.android;
 
@@ -203,6 +207,12 @@ class _SettingsScreenState extends State<SettingsScreen> with WidgetsBindingObse
             onTap: () => _open(const _PermissionsPage()),
           ),
           _MenuTile(
+            Icons.notifications_active_outlined,
+            'Alarms',
+            '${c.escalating ? 'Escalating' : 'Normal'} · ${c.thresholds.description} · voice at 50% over',
+            onTap: () => _open(const _AlarmsPage()),
+          ),
+          _MenuTile(
             Icons.toggle_on_outlined,
             'Toggles',
             'Random sounds ${onOff(c.randomAlarm)} · Ruta 41 alarms ${onOff(c.ruta41)} · '
@@ -270,6 +280,153 @@ class _PermissionsPageState extends State<_PermissionsPage> with WidgetsBindingO
         ),
         if (_isAndroid) const _Text('Tap a name to open its Android settings page.', small: true),
         for (final item in _items) _row(item),
+      ],
+    ),
+  );
+}
+
+class _AlarmsPage extends StatefulWidget {
+  const _AlarmsPage();
+
+  @override
+  State<_AlarmsPage> createState() => _AlarmsPageState();
+}
+
+class _AlarmsPageState extends State<_AlarmsPage> with WidgetsBindingObserver, _Live {
+  final _player = AudioPlayer();
+
+  @override
+  void dispose() {
+    _player.dispose();
+    super.dispose();
+  }
+
+  Future<void> _playVoice() async {
+    await _player.stop();
+    await _player.play(AssetSource(voiceAlarmSounds[Random().nextInt(voiceAlarmSounds.length)]));
+  }
+
+  Future<void> _set(Future<void> Function() save) async {
+    await save();
+    _reloadService();
+    await _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = _config;
+    final secret = Thresholds.secretChoices.contains(c.thresholds);
+    return Scaffold(
+      appBar: AppBar(title: const Text('Alarms')),
+      body: ListView(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        children: [
+          const _Header('Alarm'),
+          RadioGroup<bool>(
+            groupValue: c.escalating,
+            onChanged: (v) => _set(() => saveEscalating(v!)),
+            child: const Column(
+              children: [
+                RadioListTile(
+                  value: true,
+                  title: Text('Escalating (default)'),
+                  subtitle: Text(
+                    'Between the yellow and red levels the yellow beep starts at 20% volume every 10 s and '
+                    'rises steadily to full volume every 5 s. Past the red level the red alarm, or with '
+                    'Random sounds any of the sounds.',
+                  ),
+                ),
+                RadioListTile(
+                  value: false,
+                  title: Text('Normal'),
+                  subtitle: Text('The yellow or red alarm at full volume, every 5 s.'),
+                ),
+              ],
+            ),
+          ),
+          const _Header('When the alarms start (yellow / red, over the limit)'),
+          RadioGroup<Thresholds>(
+            groupValue: c.thresholds,
+            onChanged: (t) => _set(() => saveThresholds(t!)),
+            child: Column(
+              children: [
+                for (final t in Thresholds.choices)
+                  RadioListTile(
+                    value: t,
+                    title: Text('${t.label}${t == Thresholds.standard ? ' (default)' : ''}'),
+                  ),
+              ],
+            ),
+          ),
+          const _Header('Voice alarm'),
+          const SwitchListTile(
+            title: Text('50% over the limit'),
+            subtitle: Text('Always on. Plays one of the voice recordings at random.'),
+            value: true,
+            onChanged: null,
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.play_arrow),
+                label: const Text('Play a voice alarm'),
+                onPressed: _playVoice,
+              ),
+            ),
+          ),
+          const Divider(),
+          ListTile(
+            leading: const Icon(Icons.lock_outline),
+            title: const Text('Secret'),
+            subtitle: secret ? Text('In use: ${c.thresholds.label}') : null,
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () async {
+              await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => const _SecretPage()));
+              await _refresh();
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SecretPage extends StatefulWidget {
+  const _SecretPage();
+
+  @override
+  State<_SecretPage> createState() => _SecretPageState();
+}
+
+class _SecretPageState extends State<_SecretPage> with WidgetsBindingObserver, _Live {
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Secret')),
+    body: ListView(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      children: [
+        const _Header('When the alarms start (yellow / red, over the limit)'),
+        RadioGroup<Thresholds>(
+          groupValue: _config.thresholds,
+          onChanged: (t) async {
+            await saveThresholds(t!);
+            _reloadService();
+            await _refresh();
+          },
+          child: const Column(
+            children: [
+              RadioListTile(
+                value: Thresholds(10, 20, percent: false),
+                title: Text('10 / 20 km/h'),
+                subtitle: Text('Fixed km/h over the limit: 30 and 40 in a 20 zone.'),
+              ),
+              RadioListTile(value: Thresholds(15, 30), title: Text('15% / 30%')),
+            ],
+          ),
+        ),
+        const _Text('Picking one of the normal choices in Alarms turns these off.', small: true),
       ],
     ),
   );
@@ -433,7 +590,6 @@ class _FolderPageState extends State<_FolderPage> with WidgetsBindingObserver, _
                 subtitle: Text('Allow SD card access to create the folder and its ReadMe.txt.'),
               )
             else ...[
-              _Info('Alarms start', '${c.thresholds.description} (${c.thresholds.fileName})'),
               _Info('Yellow alarm sound', sound(c.lowSoundPath, 'built-in beep')),
               _Info('Red alarm sound', sound(c.loudSoundPath, 'built-in beep')),
               _Info(

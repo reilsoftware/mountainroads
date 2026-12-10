@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 
 import 'road.dart';
 
-/// Default screen colours: normal (solid), over 10% (yield), over 20% (stop).
+/// Default screen colours: normal (solid), yellow level (yield), red level and above (stop).
 const defaultColors = [Color(0xFF0B3D1E), Color(0xFFF2C200), Color(0xFFC8102E)];
 
 /// Full-screen background for the speed status: solid colour when fine;
-/// solid yellow with tiled yield-triangle outlines when more than 10% over;
-/// solid red with tiled stop-octagon outlines when more than 20% over.
+/// solid yellow with tiled yield-triangle outlines at the yellow level;
+/// solid red with tiled stop-octagon outlines at the red level and above.
 /// Shapes as well as colour, so it reads without colour. Sizes were picked
 /// in tools/sign_creator.html.
 class AlertBackground extends StatelessWidget {

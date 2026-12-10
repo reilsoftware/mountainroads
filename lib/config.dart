@@ -29,6 +29,13 @@ const randomLoudAlarmSounds = [
   'sounds/random/firebat-slow-down.mp3',
 ];
 
+/// Built-in voice alarm for 50% or more over the limit: one picked at random.
+const voiceAlarmSounds = [
+  'sounds/voice/kevin_50_percent.mp3',
+  'sounds/voice/kevin_killing_me.mp3',
+  'sounds/voice/kevin_slow_down.mp3',
+];
+
 const _randomAlarmKey = 'randomAlarm';
 const _debugModeKey = 'debugMode';
 
@@ -86,6 +93,28 @@ Future<bool> loadToggle(String name) async {
 
 Future<void> saveToggle(String name, bool on) async => (await SharedPreferences.getInstance()).setBool(name, on);
 
+/// Settings -> Alarms: escalating (default) or normal alarm.
+const _escalatingKey = 'escalatingAlarm';
+
+Future<bool> loadEscalating() async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
+  return prefs.getBool(_escalatingKey) ?? true;
+}
+
+Future<void> saveEscalating(bool on) async => (await SharedPreferences.getInstance()).setBool(_escalatingKey, on);
+
+/// Settings -> Alarms: when the yellow and red alarms start (default 10% / 30%).
+const _thresholdsKey = 'alarmThresholds';
+
+Future<Thresholds> loadThresholds() async {
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.reload();
+  return Thresholds.fromKey(prefs.getString(_thresholdsKey) ?? '') ?? Thresholds.standard;
+}
+
+Future<void> saveThresholds(Thresholds t) async => (await SharedPreferences.getInstance()).setString(_thresholdsKey, t.key);
+
 /// The ReadMe shown in Settings and written to the folder. Settings always
 /// shows this built-in copy, never the file on the SD card.
 const readMeText =
@@ -95,9 +124,11 @@ const readMeText =
 The app reads these files when it starts (and when you tap "Reload" in
 Settings). Delete a file to go back to the default.
 
-1.mp3   Sound for "more than 10% over the limit" (yellow). Replace it with
-        your own sound. 1.wav, 1.m4a or 1.ogg also work.
-2.mp3   Sound for "more than 20% over the limit" (red). Same rules as 1.mp3.
+1.mp3   Sound for the yellow alarm (more than 10% over the limit by
+        default). Replace it with your own sound. 1.wav, 1.m4a or 1.ogg
+        also work.
+2.mp3   Sound for the red alarm (more than 30% over by default). Same
+        rules as 1.mp3.
 
 0SecondsWarning.txt   Beep as soon as you are over the limit.
         Rename it to 10SecondsWarning.txt or 20SecondsWarning.txt to beep
@@ -105,14 +136,6 @@ Settings). Delete a file to go back to the default.
         When the limit goes down, you always get 5 seconds to slow down
         first, then this delay on top (0 s: 5 s, 10 s: 15 s, 20 s: 25 s).
         The screen still changes straight away.
-
-1020percent.txt   When the alarms start. The first two digits are the
-        yellow alarm, the last two the red alarm. Rename it to change them:
-          1020percent.txt  over 10% / over 20% of the limit (default)
-          1530percent.txt  over 15% / over 30%
-          0510percent.txt  over 5% / over 10%
-          1020.txt         over 10 km/h / over 20 km/h
-          0510.txt, 0515.txt, ...  km/h over the limit, same pattern
 
 SpeedZones.png         Map of the speed limits from Control Puerta.
 SpeedZones_Ruta41.png  Map including Ruta 41 from La Serena airport.
@@ -130,6 +153,15 @@ ColorBlind.txt   If this file exists, its first line sets the three screen
         next zone change or sign. Limits are the same going up and down:
         that stretch has the sign's limit both ways. Edit or delete them
         to fix mistakes.
+
+Settings -> Alarms (kept in the app, not in this folder):
+        Escalating (default) or normal alarm. Escalating: between the
+        yellow and red levels the yellow beep starts at 20% volume every
+        10 s and rises steadily to full volume every 5 s; past the red
+        level the red alarm (or, with Random sounds, any of the sounds).
+        When the alarms start: 0% / 15%, 10% / 20% or 10% / 30% over the
+        limit (default 10% / 30%). Voice alarm at 50% over: always on
+        (built into the app).
 
 Switches in Settings -> Toggles (kept in the app, not in this folder):
         Random sounds, Ruta 41 alarms (from La Serena airport) and
@@ -157,6 +189,7 @@ class AppConfig {
   final bool ruta41;
   final bool recinto; // alarms in the AURA recinto in La Serena
   final Thresholds thresholds;
+  final bool escalating; // Settings -> Alarms: escalating (default) or normal
   final bool randomAlarm;
   final bool debugMode;
   final List<Sign> signs;
@@ -172,6 +205,7 @@ class AppConfig {
     this.ruta41 = false,
     this.recinto = true,
     this.thresholds = Thresholds.standard,
+    this.escalating = true,
     this.randomAlarm = false,
     this.debugMode = false,
     this.signs = const [],
@@ -186,7 +220,16 @@ class AppConfig {
     final debug = await loadDebugMode().catchError((_) => false);
     var ruta41 = await loadToggle(ruta41Toggle).catchError((_) => false);
     var recinto = await loadToggle(recintoToggle).catchError((_) => true);
-    final fallback = AppConfig(randomAlarm: random, debugMode: debug, ruta41: ruta41, recinto: recinto);
+    final escalating = await loadEscalating().catchError((_) => true);
+    var thresholds = await loadThresholds().catchError((_) => Thresholds.standard);
+    final fallback = AppConfig(
+      randomAlarm: random,
+      debugMode: debug,
+      ruta41: ruta41,
+      recinto: recinto,
+      escalating: escalating,
+      thresholds: thresholds,
+    );
     if (defaultTargetPlatform != TargetPlatform.android) return fallback;
     try {
       final dir = Directory(configDir);
@@ -209,6 +252,25 @@ class AppConfig {
           f.deleteSync();
         }
       }
+      // Older versions set the alarm levels with a file like 1530percent.txt:
+      // take a non-default one once (if not chosen in Settings yet), then
+      // remove them all (Settings -> Alarms now).
+      final levelFiles = Directory(configDir)
+          .listSync()
+          .whereType<File>()
+          .where((f) => Thresholds.fromKey(f.uri.pathSegments.last) != null)
+          .toList();
+      if (levelFiles.isNotEmpty) {
+        final old = levelFiles.map((f) => Thresholds.fromKey(f.uri.pathSegments.last)!).toList();
+        final picked = old.where((t) => t.key != '1020percent').firstOrNull;
+        if (picked != null && !prefs.containsKey(_thresholdsKey)) {
+          await saveThresholds(picked);
+          thresholds = picked;
+        }
+        for (final f in levelFiles) {
+          f.deleteSync();
+        }
+      }
       return AppConfig(
         lowSoundPath: _find('1'),
         loudSoundPath: _find('2'),
@@ -219,7 +281,8 @@ class AppConfig {
             : 0,
         ruta41: ruta41,
         recinto: recinto,
-        thresholds: _readThresholds(),
+        thresholds: thresholds,
+        escalating: escalating,
         randomAlarm: random,
         debugMode: debug,
         signs: _readSigns(),
@@ -237,18 +300,6 @@ class AppConfig {
   ];
 
   static bool _exists(String name) => File('$configDir/$name').existsSync();
-
-  /// From a file like 1530percent.txt or 0510.txt. If there are several, one
-  /// other than the default 1020percent.txt wins.
-  static Thresholds _readThresholds() {
-    final found = <Thresholds>[];
-    for (final f in Directory(configDir).listSync().whereType<File>()) {
-      final t = Thresholds.fromFileName(f.uri.pathSegments.last);
-      if (t != null) found.add(t);
-    }
-    found.sort((a, b) => a.fileName.compareTo(b.fileName));
-    return found.firstWhere((t) => t.fileName != Thresholds.standard.fileName, orElse: () => Thresholds.standard);
-  }
 
   static String? _find(String base) {
     for (final ext in _soundExts) {
@@ -281,10 +332,6 @@ class AppConfig {
     }
     if (!['0', '10', '20'].any((n) => _exists('${n}SecondsWarning.txt'))) {
       File('$configDir/0SecondsWarning.txt').writeAsStringSync('');
-    }
-    final dir = Directory(configDir).listSync().map((f) => f.uri.pathSegments.last);
-    if (!dir.any((n) => Thresholds.fromFileName(n) != null)) {
-      File('$configDir/${Thresholds.standard.fileName}').writeAsStringSync('');
     }
     final cb = File('$configDir/ColorBlind.txt');
     if (cb.existsSync() && cb.readAsStringSync().trim().isEmpty) {

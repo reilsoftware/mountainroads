@@ -181,10 +181,12 @@ class Road {
   }
 }
 
-enum SpeedStatus { ok, warn, danger }
+/// ok, warn (yellow), danger (red), and extreme: 50% or more over the limit
+/// (red screen, the built-in voice alarm).
+enum SpeedStatus { ok, warn, danger, extreme }
 
 /// How far over the limit the two alarms start: a percentage of the limit
-/// (1020percent.txt, the default) or km/h (1020.txt).
+/// or km/h. Picked in Settings -> Alarms.
 class Thresholds {
   final int warn;
   final int danger;
@@ -192,30 +194,63 @@ class Thresholds {
 
   const Thresholds(this.warn, this.danger, {this.percent = true});
 
-  static const standard = Thresholds(10, 20);
+  /// Always on: the voice alarm from this far over the limit (and past the red one).
+  static const extremePercent = 50;
 
-  /// "1530percent.txt" -> 15 / 30 %, "0510.txt" -> 5 / 10 km/h, else null.
-  static Thresholds? fromFileName(String name) {
-    final m = RegExp(r'^(\d\d)(\d\d)(percent)?\.txt$', caseSensitive: false).firstMatch(name);
+  static const standard = Thresholds(10, 30);
+
+  /// Settings -> Alarms.
+  static const choices = [Thresholds(0, 15), Thresholds(10, 20), Thresholds(10, 30)];
+
+  /// Settings -> Alarms -> Secret.
+  static const secretChoices = [Thresholds(10, 20, percent: false), Thresholds(15, 30)];
+
+  /// "1530percent" -> 15 / 30 %, "1020" -> 10 / 20 km/h (".txt" allowed), else null.
+  static Thresholds? fromKey(String name) {
+    final m = RegExp(r'^(\d\d)(\d\d)(percent)?(\.txt)?$', caseSensitive: false).firstMatch(name);
     if (m == null) return null;
     final warn = int.parse(m[1]!), danger = int.parse(m[2]!);
-    if (warn <= 0 || danger <= warn) return null;
+    if (warn < 0 || danger <= warn) return null;
     return Thresholds(warn, danger, percent: m[3] != null);
   }
 
-  String get fileName => '${_two(warn)}${_two(danger)}${percent ? 'percent' : ''}.txt';
+  String get key => '${_two(warn)}${_two(danger)}${percent ? 'percent' : ''}';
 
   String get description => percent ? '$warn% / $danger% over' : '$warn / $danger km/h over';
+
+  /// Short label for the menus, e.g. "10% / 30%" or "10 / 20 km/h".
+  String get label => percent ? '$warn% / $danger%' : '$warn / $danger km/h';
+
+  @override
+  bool operator ==(Object other) =>
+      other is Thresholds && other.warn == warn && other.danger == danger && other.percent == percent;
+
+  @override
+  int get hashCode => Object.hash(warn, danger, percent);
 
   static String _two(int n) => n.toString().padLeft(2, '0');
 
   double _over(double limitKmh, int by) => percent ? limitKmh * (1 + by / 100) : limitKmh + by;
+
+  /// Speeds where the yellow, red and voice alarms start.
+  double warnKmh(double limitKmh) => _over(limitKmh, warn);
+  double dangerKmh(double limitKmh) => _over(limitKmh, danger);
+  double extremeKmh(double limitKmh) =>
+      math.max(dangerKmh(limitKmh), limitKmh * (1 + extremePercent / 100));
+
+  /// 0 at the yellow alarm's start, 1 at the red one's (for the escalating alarm).
+  double warnLevel(double speedKmh, double limitKmh) {
+    final lo = warnKmh(limitKmh), hi = dangerKmh(limitKmh);
+    return ((speedKmh - lo) / (hi - lo)).clamp(0.0, 1.0);
+  }
 }
 
 /// ok: up to the first threshold over the limit (default 10%), warn: more
-/// than that, danger: more than the second threshold (default 20%).
+/// than that, danger: more than the second threshold (default 30%),
+/// extreme: 50% or more over (and past the second threshold).
 SpeedStatus classify(double speedKmh, double limitKmh, [Thresholds t = Thresholds.standard]) {
-  if (speedKmh > t._over(limitKmh, t.danger)) return SpeedStatus.danger;
-  if (speedKmh > t._over(limitKmh, t.warn)) return SpeedStatus.warn;
+  if (speedKmh >= t.extremeKmh(limitKmh)) return SpeedStatus.extreme;
+  if (speedKmh > t.dangerKmh(limitKmh)) return SpeedStatus.danger;
+  if (speedKmh > t.warnKmh(limitKmh)) return SpeedStatus.warn;
   return SpeedStatus.ok;
 }

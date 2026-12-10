@@ -9,7 +9,7 @@ void main() {
   //   flutter test --update-goldens test/patterns_test.dart
   for (final (name, colors) in [('standard', defaultColors), ('colorblind', parseColors(colorBlindDefaults)!)]) {
     testWidgets('$name backgrounds', (tester) async {
-      tester.view.physicalSize = const Size(1500, 400);
+      tester.view.physicalSize = const Size(2000, 400);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
